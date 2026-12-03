@@ -48,7 +48,7 @@ dev = [
   "python-semantic-release>=10,<11",
   "ruff==0.17.5",
   "sybil[pytest]==10.1.0",
-  "ty==0.0.105",
+  "ty==0.0.107",
 ]
 
 [tool.ruff]
