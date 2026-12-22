@@ -98,8 +98,9 @@ class Gateway:
         """Connect to the transport."""
         if self.persistence:
             await self.persistence.load()
-            await self.persistence.start()
         await self.transport.connect()
+        if self.persistence:
+            await self.persistence.start()
         return self
 
     async def __aexit__(
@@ -109,9 +110,11 @@ class Gateway:
         traceback: TracebackType | None,
     ) -> None:
         """Disconnect from the transport."""
-        await self.transport.disconnect()
-        if self.persistence:
-            await self.persistence.stop()
+        try:
+            await self.transport.disconnect()
+        finally:
+            if self.persistence:
+                await self.persistence.stop()
 
 
 @dataclass

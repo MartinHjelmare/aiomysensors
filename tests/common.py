@@ -1,6 +1,10 @@
 """Provide test tools."""
 
+import asyncio
+from collections.abc import Callable
 from copy import deepcopy
+import json
+from pathlib import Path
 from typing import Any
 
 from aiomysensors.transport import Transport
@@ -61,3 +65,22 @@ class MockTransport(Transport):
     async def write(self, decoded_message: str) -> None:
         """Write a decoded message to the transport."""
         self.writes.append(decoded_message)
+
+
+async def wait_for(condition: Callable[[], bool]) -> None:
+    """Wait until the condition is true."""
+    async with asyncio.timeout(5):
+        while not condition():  # noqa: ASYNC110
+            await asyncio.sleep(0.001)
+
+
+async def read_saved_ids(path: Path) -> set[str]:
+    """Return the node ids in the persistence file."""
+    return set(json.loads(await asyncio.to_thread(path.read_text)))
+
+
+async def wait_for_saved_ids(path: Path, node_ids: set[str]) -> None:
+    """Wait until the persistence file has the node ids."""
+    async with asyncio.timeout(5):
+        while await read_saved_ids(path) != node_ids:
+            pass

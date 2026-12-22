@@ -1,9 +1,7 @@
 """Provide common fixtures."""
 
-from collections.abc import Generator
 from importlib.util import find_spec
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -77,18 +75,6 @@ def gateway_fixture(message_schema: MessageSchema, transport: MockTransport) -> 
     protocol = message_schema.protocol
     gateway.protocol_version = protocol.VERSION
     return gateway
-
-
-@pytest.fixture(name="mock_file")
-def mock_file_fixture() -> Generator[MagicMock]:
-    """Patch file operations."""
-    mock_file = MagicMock()
-
-    with (
-        patch.object(Path, "read_text", mock_file.read),
-        patch.object(Path, "write_text", mock_file.write),
-    ):
-        yield mock_file
 
 
 @pytest.fixture(name="persistence_data", scope="session")
