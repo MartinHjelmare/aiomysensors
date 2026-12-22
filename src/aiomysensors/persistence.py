@@ -10,6 +10,8 @@ from pathlib import Path
 import shutil
 from uuid import uuid4
 
+from mashumaro.exceptions import MissingField
+
 from .exceptions import PersistenceReadError, PersistenceWriteError
 from .model.node import Node
 
@@ -32,16 +34,17 @@ class Persistence:
 
         try:
             read = await asyncio.to_thread(Path(path).read_text)
-            nodes = _parse_nodes(json.loads(read or "{}"))
+            data = json.loads(read or "{}")
+            nodes = [Node.from_dict(node_data) for node_data in data.values()]
         except FileNotFoundError:
             LOGGER.debug("Persistence file missing, creating file: %s", path)
             await self.save()
             return
-        # A missing field is a LookupError.
-        except (OSError, ValueError, LookupError) as err:
+        # AttributeError is raised if the data is not a JSON object.
+        except (AttributeError, MissingField, OSError, ValueError) as err:
             raise PersistenceReadError(err) from err
 
-        self.nodes.update(nodes)
+        self.nodes.update({node.node_id: node for node in nodes})
 
     async def save(self) -> None:
         """Save data."""
@@ -88,23 +91,6 @@ class Persistence:
                 self._save_task = None
         finally:
             await self.save()
-
-
-def _parse_nodes(data: object) -> dict[int, Node]:
-    """Return the nodes from the stored data."""
-    if not isinstance(data, dict):
-        msg = f"Expected a JSON object, got {type(data).__name__}"
-        raise ValueError(msg)  # noqa: TRY004
-
-    nodes: dict[int, Node] = {}
-    for node_data in data.values():
-        if not isinstance(node_data, dict):
-            msg = f"Expected a JSON object for a node, got {type(node_data).__name__}"
-            raise ValueError(msg)  # noqa: TRY004
-        node = Node.from_dict(node_data)
-        nodes[node.node_id] = node
-
-    return nodes
 
 
 def _write_file(path: str, content: str) -> None:
