@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v0.16.0 (2026-12-22)
+
+### Bug Fixes
+
+- Raise InvalidMessageError for bad payloads and fix MissingChildError ids
+  ([#597](https://github.com/MartinHjelmare/aiomysensors/pull/597),
+  [`c5cdf21`](https://github.com/MartinHjelmare/aiomysensors/commit/c5cdf211f9953bda3430350dd6e20ba8225db4df))
+
+### Breaking Changes
+
+- MissingChildError takes node_id and child_id, in that order. Before, it took only child_id.
+
+
 ## v0.15.0 (2026-12-22)
 
 ### Bug Fixes
