@@ -1,4 +1,4 @@
-"""Test the MQTT transport."""
+"""Test the MQTT client transport."""
 
 import asyncio
 from collections.abc import AsyncGenerator, Generator
@@ -11,7 +11,8 @@ import pytest
 
 from aiomysensors.exceptions import TransportError, TransportFailedError
 from aiomysensors.model.message import Message, MessageSchema
-from aiomysensors.transport.mqtt import PAHO_MQTT_LOGGER, MQTTClient
+from aiomysensors.transport import mqtt as mqtt_module
+from aiomysensors.transport.mqtt_client import PAHO_MQTT_LOGGER, MQTTClient
 
 HOST = "mqtt.org"
 PORT = 1111
@@ -25,7 +26,7 @@ MQTT_CLIENT_ID = f"aiomysensors-{UUID}"
 def mqtt_fixture() -> Generator[MagicMock]:
     """Mock the MQTT connection."""
     with patch(
-        "aiomysensors.transport.mqtt.AsyncioClient",
+        "aiomysensors.transport.mqtt_client.AsyncioClient",
         autospec=True,
     ) as asyncio_client_class:
         yield asyncio_client_class
@@ -34,7 +35,7 @@ def mqtt_fixture() -> Generator[MagicMock]:
 @pytest.fixture(name="client_id", autouse=True)
 def mqtt_client_id_fixture() -> Generator[str]:
     """Mock the UUID for the client id."""
-    with patch("aiomysensors.transport.mqtt.uuid.uuid4") as uuid4:
+    with patch("aiomysensors.transport.mqtt_client.uuid.uuid4") as uuid4:
         uuid4.return_value.int = UUID
         yield MQTT_CLIENT_ID
 
@@ -242,3 +243,17 @@ async def test_subscribe_failure(mqtt: AsyncMock) -> None:
         await transport.connect()
 
     assert mqtt.call_count == 1
+
+
+def test_deprecated_import_path() -> None:
+    """Test that the moved names can still be imported from the MQTT module."""
+    with pytest.warns(DeprecationWarning, match="mqtt_client"):
+        from aiomysensors.transport.mqtt import MQTTClient as DeprecatedMQTTClient  # noqa: PLC0415
+
+    assert DeprecatedMQTTClient is MQTTClient
+
+    with pytest.warns(DeprecationWarning, match="PAHO_MQTT_LOGGER"):
+        assert mqtt_module.PAHO_MQTT_LOGGER is PAHO_MQTT_LOGGER
+
+    with pytest.raises(AttributeError, match="no attribute 'missing'"):
+        _ = mqtt_module.missing

@@ -74,7 +74,9 @@ if __name__ == "__main__":
 
 ## Command Line Interface
 
-There's a CLI for testing purposes.
+There's a CLI for testing purposes. It needs the `cli` extra, which also installs the MQTT client that the CLI uses:
+
+`pip install aiomysensors[cli]`
 
 ```sh
 aiomysensors --debug serial-gateway -p /dev/ttyACM0

@@ -6,7 +6,7 @@ from typing import Annotated
 import typer
 
 from aiomysensors.gateway import Gateway
-from aiomysensors.transport.mqtt import MQTTClient
+from aiomysensors.transport.mqtt_client import MQTTClient
 from aiomysensors.transport.serial import SerialTransport
 from aiomysensors.transport.tcp import TCPTransport
 
