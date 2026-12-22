@@ -2,26 +2,8 @@
 
 from abc import abstractmethod
 import asyncio
-from dataclasses import dataclass
-from enum import Enum
 
 from . import Transport
-
-
-class MQTTMessageType(Enum):
-    """Represent the MQTT message type."""
-
-    ERROR = "error"
-    MESSAGE = "message"
-
-
-@dataclass
-class ReceivedMessage:
-    """Represent a received message from the broker."""
-
-    message_type: MQTTMessageType
-    message: str | None = None
-    error: Exception | None = None
 
 
 class MQTTTransport(Transport):
@@ -39,50 +21,40 @@ class MQTTTransport(Transport):
         # topic structure:
         # The prefix can also have topic dividers.
         # prefix/node/child/type/ack/subtype : payload
-        self._incoming_messages: asyncio.Queue[ReceivedMessage] = asyncio.Queue()
+        self._incoming_messages: asyncio.Queue[str | Exception] = asyncio.Queue()
+        # Connect and disconnect should not overlap.
+        self._connection_lock = asyncio.Lock()
 
     async def connect(self) -> None:
-        """Connect the transport."""
-        await self._connect()
+        """Connect the transport.
 
-        topics = [
-            "/+/+/0/+/+",
-            "/+/+/1/+/+",
-            "/+/+/2/+/+",
-            "/+/+/3/+/+",
-            "/+/+/4/+/+",
-        ]
-        tasks = []
+        If a subscription fails the transport is disconnected again.
+        """
+        async with self._connection_lock:
+            await self._connect()
 
-        for partial_topic in topics:
-            topic = f"{self.in_prefix}{partial_topic}"
-            topic_levels = topic.split("/")
+            # Discard messages and errors from an earlier connection.
+            while not self._incoming_messages.empty():
+                self._incoming_messages.get_nowait()
+
             try:
-                qos = int(topic_levels[-2])
-            except ValueError:
-                qos = 0
-            tasks.append(self._subscribe(topic, qos))
-
-        await asyncio.gather(*tasks)
+                for command in range(5):
+                    await self._subscribe(f"{self.in_prefix}/+/+/{command}/+/+", 0)
+            except BaseException:
+                await self._disconnect()
+                raise
 
     async def disconnect(self) -> None:
         """Disconnect the transport."""
-        await self._disconnect()
+        async with self._connection_lock:
+            await self._disconnect()
 
     async def read(self) -> str:
         """Return a decoded message."""
-        received_message = await self._incoming_messages.get()
-        self._incoming_messages.task_done()
-        if received_message.message_type is MQTTMessageType.ERROR:
-            error = received_message.error
-            if error is None:
-                raise RuntimeError("Received an error message without an error.")
-            raise error
-
-        decoded_message = received_message.message
-        if decoded_message is None:
-            raise RuntimeError("Received a message without a message.")
-        return decoded_message
+        received = await self._incoming_messages.get()
+        if isinstance(received, Exception):
+            raise received
+        return received
 
     async def write(self, decoded_message: str) -> None:
         """Write a decoded message to the transport."""
@@ -120,20 +92,14 @@ class MQTTTransport(Transport):
 
         Call this method when a message is received from the MQTT broker.
         """
-        decoded_message = self._parse_mqtt_to_message(topic, payload)
-        message = ReceivedMessage(
-            message_type=MQTTMessageType.MESSAGE,
-            message=decoded_message,
-        )
-        self._incoming_messages.put_nowait(message)
+        self._incoming_messages.put_nowait(self._parse_mqtt_to_message(topic, payload))
 
     def _receive_error(self, error: Exception) -> None:
         """Propagate an Exception raised when receiving an MQTT message.
 
         Call this method when receiving a message failed.
         """
-        message = ReceivedMessage(message_type=MQTTMessageType.ERROR, error=error)
-        self._incoming_messages.put_nowait(message)
+        self._incoming_messages.put_nowait(error)
 
     @staticmethod
     def _parse_mqtt_to_message(topic: str, payload: str) -> str:
