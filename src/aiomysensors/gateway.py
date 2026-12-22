@@ -76,12 +76,7 @@ class Gateway:
             message_handler = self._incoming_message_handler.get_message_handler(
                 self.protocol, message
             )
-            try:
-                message = await message_handler(message)
-            finally:
-                # A handler can change a node before it raises.
-                if self.persistence:
-                    self.persistence.schedule_save()
+            message = await message_handler(message)
 
             yield message
 
@@ -104,6 +99,8 @@ class Gateway:
         if self.persistence:
             await self.persistence.load()
         await self.transport.connect()
+        if self.persistence:
+            await self.persistence.start()
         return self
 
     async def __aexit__(

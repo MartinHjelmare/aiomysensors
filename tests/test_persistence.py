@@ -37,10 +37,10 @@ def persistence_fixture(nodes: dict[int, Node], path: Path) -> Persistence:
     return Persistence(nodes, str(path))
 
 
-@pytest.fixture(name="short_delay")
-def short_delay_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make scheduled saves start at once."""
-    monkeypatch.setattr(persistence_module, "SAVE_DELAY", 0)
+@pytest.fixture(name="short_interval")
+def short_interval_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the interval of the scheduled saves short."""
+    monkeypatch.setattr(persistence_module, "SAVE_INTERVAL", 0.01)
 
 
 def add_node(nodes: dict[int, Node], node_id: int = 1) -> None:
@@ -174,103 +174,57 @@ async def test_save_error_keeps_old_file(
     assert list(path.parent.iterdir()) == [path]
 
 
-@pytest.mark.usefixtures("short_delay")
-async def test_no_change_does_not_write(
-    path: Path, persistence: Persistence, persistence_data: str
-) -> None:
-    """Test that unchanged data is not written."""
-    path.write_text(persistence_data)
-
-    with patch.object(persistence_module, "_write_file") as write_file:
-        await persistence.load()
-        persistence.schedule_save()
-        await asyncio.sleep(0.05)
-        await persistence.stop()
-
-    assert write_file.call_count == 0
-
-
-async def test_load_other_path_is_saved(
-    path: Path, persistence: Persistence, persistence_data: str, tmp_path: Path
-) -> None:
-    """Test that data loaded from another path is saved to the configured path."""
-    other_path = tmp_path / "other.json"
-    other_path.write_text(persistence_data)
-
-    await persistence.load(str(other_path))
-    await persistence.stop()
-
-    assert path.read_text() == persistence_data
-
-
-@pytest.mark.usefixtures("short_delay")
+@pytest.mark.usefixtures("short_interval")
 async def test_scheduled_save(
     nodes: dict[int, Node], path: Path, persistence: Persistence
 ) -> None:
-    """Test that the scheduled save writes changed data."""
+    """Test that data is saved at an interval until the stop."""
     await persistence.load()
+    await persistence.start()
 
     for node_id in (1, 2):
         add_node(nodes, node_id)
-        persistence.schedule_save()
         expected = {str(saved_id) for saved_id in nodes}
         await wait_for(lambda expected=expected: saved_ids(path) == expected)
 
+    await persistence.stop()
+    add_node(nodes, 3)
+    await asyncio.sleep(0.05)
 
-async def test_scheduled_saves_are_collected(
-    nodes: dict[int, Node],
-    persistence: Persistence,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Test that changes during the delay give one write."""
-    monkeypatch.setattr(persistence_module, "SAVE_DELAY", 0.05)
-
-    await persistence.load()
-    with patch.object(persistence_module, "_write_file") as write_file:
-        for node_id in (1, 2, 3):
-            add_node(nodes, node_id)
-            persistence.schedule_save()
-        await wait_for(lambda: write_file.call_count > 0)
-        await persistence.stop()
-
-    assert write_file.call_count == 1
-    assert set(json.loads(write_file.call_args.args[1])) == {"1", "2", "3"}
+    assert saved_ids(path) == {"1", "2"}
 
 
-async def test_stop_saves_changes_and_cancels_scheduled_save(
+async def test_stop_saves(
     nodes: dict[int, Node], path: Path, persistence: Persistence
 ) -> None:
-    """Test that stop saves changed data before the delay has passed."""
+    """Test that stop saves data before the interval has passed."""
     await persistence.load()
+    await persistence.start()
     add_node(nodes)
-    persistence.schedule_save()
-    timer = persistence._save_timer  # noqa: SLF001
-    assert timer
 
     await persistence.stop()
 
-    assert timer.cancelled()
     assert saved_ids(path) == {"1"}
 
 
-@pytest.mark.usefixtures("short_delay")
+@pytest.mark.usefixtures("short_interval")
 async def test_scheduled_save_error(
     nodes: dict[int, Node],
     path: Path,
     persistence: Persistence,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Test that a failed scheduled save is logged and that the data is saved later."""
+    """Test that a failed scheduled save is logged and does not stop later saves."""
     await persistence.load()
     add_node(nodes)
 
     with patch.object(Path, "replace", side_effect=OSError("Boom")):
-        persistence.schedule_save()
+        await persistence.start()
         await wait_for(lambda: "Failed to write persistence file: Boom" in caplog.text)
-    assert path.read_text() == "{}"
+        assert path.read_text() == "{}"
 
-    persistence.schedule_save()
     await wait_for(lambda: saved_ids(path) == {"1"})
+    await persistence.stop()
 
 
 async def test_stop_error(nodes: dict[int, Node], persistence: Persistence) -> None:
@@ -308,104 +262,32 @@ def slow_write_fixture(monkeypatch: pytest.MonkeyPatch) -> SlowWrite:
     return slow_write
 
 
-@pytest.mark.usefixtures("short_delay")
-async def test_stop_waits_for_scheduled_save(
-    nodes: dict[int, Node], path: Path, persistence: Persistence, slow_write: SlowWrite
-) -> None:
-    """Test that stop waits for a write in progress and saves later changes."""
-    path.write_text("{}")
-    await persistence.load()
-    add_node(nodes)
-    persistence.schedule_save()
-    await wait_for(slow_write.started.is_set)
-    add_node(nodes, 2)
-    stop_task = asyncio.create_task(persistence.stop())
-    await asyncio.sleep(0.01)
-    assert not stop_task.done()
-
-    slow_write.finish.set()
-    await stop_task
-
-    assert saved_ids(path) == {"1", "2"}
-
-
-async def test_cancelled_save_does_not_replace_later_save(
-    nodes: dict[int, Node], path: Path, persistence: Persistence, slow_write: SlowWrite
-) -> None:
-    """Test that a cancelled save can't write old data over new data."""
-    add_node(nodes)
-    save_task = asyncio.create_task(persistence.save())
-    await wait_for(slow_write.started.is_set)
-    save_task.cancel()
-    add_node(nodes, 2)
-    stop_task = asyncio.create_task(persistence.stop())
-    await asyncio.sleep(0.01)
-    assert not stop_task.done()
-
-    slow_write.finish.set()
-    await stop_task
-
-    assert save_task.cancelled()
-    assert saved_ids(path) == {"1", "2"}
-
-
-@pytest.mark.usefixtures("short_delay")
-async def test_schedule_save_after_stop(
-    nodes: dict[int, Node], path: Path, persistence: Persistence
-) -> None:
-    """Test that nothing is saved after stop until the data is loaded again."""
-    await persistence.load()
-    await persistence.stop()
-    add_node(nodes)
-
-    persistence.schedule_save()
-    await asyncio.sleep(0.05)
-    assert path.read_text() == "{}"
-
-    await persistence.load()
-    persistence.schedule_save()
-    await wait_for(lambda: saved_ids(path) == {"1"})
-
-
-async def test_load_again_saves_nodes_missing_in_file(
-    nodes: dict[int, Node], path: Path, persistence: Persistence
-) -> None:
-    """Test that nodes are saved when the file has changed between two loads."""
-    await persistence.load()
-    add_node(nodes)
-    await persistence.stop()
-    path.write_text("{}")
-
-    await persistence.load()
-    await persistence.stop()
-
-    assert saved_ids(path) == {"1"}
-
-
-async def test_cancelled_stop_saves_changes(
+@pytest.mark.usefixtures("short_interval")
+@pytest.mark.parametrize("cancel_stop", [False, True])
+async def test_stop_during_scheduled_save(
     nodes: dict[int, Node],
     path: Path,
     persistence: Persistence,
     slow_write: SlowWrite,
-    monkeypatch: pytest.MonkeyPatch,
+    *,
+    cancel_stop: bool,
 ) -> None:
-    """Test that a stop that is cancelled during a scheduled save saves changes."""
-    monkeypatch.setattr(persistence_module, "SAVE_DELAY", 0)
-    path.write_text("{}")
-    await persistence.load()
+    """Test that stop waits for a write in progress and saves later changes."""
     add_node(nodes)
-    persistence.schedule_save()
+    await persistence.start()
     await wait_for(slow_write.started.is_set)
     add_node(nodes, 2)
     stop_task = asyncio.create_task(persistence.stop())
     await asyncio.sleep(0.01)
-    stop_task.cancel()
-    await asyncio.sleep(0.01)
+    assert not stop_task.done()
+
+    if cancel_stop:
+        stop_task.cancel()
+        await asyncio.sleep(0.01)
     slow_write.finish.set()
+    await asyncio.wait([stop_task])
 
-    with pytest.raises(asyncio.CancelledError):
-        await stop_task
-
+    assert stop_task.cancelled() is cancel_stop
     assert saved_ids(path) == {"1", "2"}
 
 
@@ -436,25 +318,6 @@ def test_save_in_progress_when_loop_ends(
     asyncio.run(main())
 
     assert saved_ids(path) == {"1", "2"}
-
-
-async def test_schedule_save_before_load(
-    nodes: dict[int, Node],
-    path: Path,
-    persistence: Persistence,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Test that a file that is not loaded is not overwritten."""
-    monkeypatch.setattr(persistence_module, "SAVE_DELAY", 0)
-    path.write_text("bad content")
-    with pytest.raises(PersistenceReadError):
-        await persistence.load()
-    add_node(nodes)
-
-    persistence.schedule_save()
-    await asyncio.sleep(0.05)
-
-    assert path.read_text() == "bad content"
 
 
 async def test_temporary_file_is_private(

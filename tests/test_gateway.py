@@ -96,11 +96,11 @@ async def test_persistence(
     assert "1" not in json.loads(path.read_text())
 
 
-async def test_persistence_save_on_change(
+async def test_persistence_scheduled_save(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, transport: MockTransport
 ) -> None:
     """Test that a node that presents is saved while the gateway is connected."""
-    monkeypatch.setattr(persistence, "SAVE_DELAY", 0)
+    monkeypatch.setattr(persistence, "SAVE_INTERVAL", 0.01)
     path = tmp_path / "persistence.json"
     transport.messages.append("1;255;0;0;17;2.0\n")
     gateway = Gateway(transport, Config(persistence_file=str(path)))
