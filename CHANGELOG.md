@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v0.17.0 (2026-12-22)
+
+### Bug Fixes
+
+- Clean up gateway enter and exit and replace persistence file atomically
+  ([#598](https://github.com/MartinHjelmare/aiomysensors/pull/598),
+  [`327b00c`](https://github.com/MartinHjelmare/aiomysensors/commit/327b00cd3710505240109d83b0b3ee0ba85abdca))
+
+### Breaking Changes
+
+- The persistence file is replaced instead of written in place, so its folder must be writable.
+
+
 ## v0.16.0 (2026-12-22)
 
 ### Bug Fixes
