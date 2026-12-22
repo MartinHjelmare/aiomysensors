@@ -112,7 +112,7 @@ class MQTTClient(MQTTTransport):
         Raise TransportError if the subscribe failed.
         """
         if not self._client:
-            raise TransportError("Not connected to MQTT broker.")
+            raise RuntimeError("Client needs to connect before subscribing.")
 
         try:
             await self._client.subscribe(topic, qos=qos, timeout=10)
