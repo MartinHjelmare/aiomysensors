@@ -72,6 +72,38 @@ if __name__ == "__main__":
         pass
 ```
 
+### Send messages
+
+Use `set_child_value` to send a new value to a child of a node that the gateway knows:
+
+```py
+from aiomysensors.model.protocol.protocol_22 import SetReq
+
+await gateway.set_child_value(1, 0, SetReq.V_STATUS, "1")
+```
+
+This raises an error if the node or the child is missing, or if the child can't have the value type. The value in `gateway.nodes` does not change until the node reports the new value. Set `ack=True` to request that the node sends the message back, which also updates the value.
+
+Use `send` to send any other message:
+
+```py
+from aiomysensors.model.message import Message
+from aiomysensors.model.protocol.protocol_22 import Command, Internal
+
+await gateway.send(
+    Message(
+        node_id=1,
+        child_id=255,
+        command=Command.internal,
+        message_type=Internal.I_REBOOT,
+    )
+)
+```
+
+If the node is sleeping, a set message is sent when the node wakes up. Other messages are sent immediately.
+
+Messages are validated against protocol version 1.4 until the gateway has reported its version. Wait until `gateway.protocol_version` is set before you send a message type that is newer than that.
+
 ## Command Line Interface
 
 There's a CLI for testing purposes. It needs the `cli` extra, which also installs the MQTT client that the CLI uses:

@@ -7,12 +7,24 @@ from unittest.mock import patch
 import pytest
 
 from aiomysensors import persistence
-from aiomysensors.exceptions import InvalidMessageError, TransportError
+from aiomysensors.exceptions import (
+    InvalidMessageError,
+    MissingChildError,
+    MissingNodeError,
+    TransportError,
+)
 from aiomysensors.gateway import Config, Gateway
 from aiomysensors.model.message import Message, MessageSchema
-from aiomysensors.model.node import Node
+from aiomysensors.model.node import Child, Node
 from aiomysensors.model.protocol import PROTOCOL_VERSIONS
 from tests.common import MockTransport, read_saved_ids, wait_for_saved_ids
+
+# The protocol version and the message that a sleeping node sends when it wakes up.
+WAKE_UP_MESSAGES = [
+    ("2.0", "0;255;3;0;22;1\n"),
+    ("2.1", "0;255;3;0;22;1\n"),
+    ("2.2", "0;255;3;0;32;500\n"),
+]
 
 
 @pytest.mark.usefixtures("node", "child")
@@ -56,6 +68,201 @@ async def test_send(
         await gateway.send(message)
 
     assert transport.writes == [cmd]
+
+
+@pytest.mark.parametrize("sleeping", [False, True])
+@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
+@pytest.mark.parametrize(
+    ("message_to_send", "write"),
+    [
+        (Message(0, 255, 0, 0, 17, "2.0"), "0;255;0;0;17;2.0\n"),  # presentation
+        (Message(0, 0, 2, 0, 0), "0;0;2;0;0;\n"),  # req
+        (Message(0, 255, 3, 0, 13), "0;255;3;0;13;\n"),  # internal, reboot
+        (Message(0, 255, 4, 0, 0), "0;255;4;0;0;\n"),  # stream
+    ],
+)
+async def test_send_not_set_message(
+    gateway: Gateway,
+    message_to_send: Message,
+    node: Node,
+    sleeping: bool,
+    transport: MockTransport,
+    write: str,
+) -> None:
+    """Test that only set messages wait for a sleeping node."""
+    node.sleeping = sleeping
+
+    await gateway.send(message_to_send)
+
+    assert transport.writes == [write]
+
+
+async def test_send_missing_node(gateway: Gateway, transport: MockTransport) -> None:
+    """Test sending a set message to a node that is not known."""
+    await gateway.send(Message(1, 0, 1, 0, 0, "20.0"))
+
+    assert transport.writes == ["1;0;1;0;0;20.0\n"]
+
+
+@pytest.mark.usefixtures("child")
+@pytest.mark.parametrize(
+    ("message_schema", "wake_up"), WAKE_UP_MESSAGES, indirect=["message_schema"]
+)
+async def test_send_sleeping_node(
+    gateway: Gateway, node: Node, transport: MockTransport, wake_up: str
+) -> None:
+    """Test that the last set message is written when the node wakes up."""
+    node.sleeping = True
+
+    await gateway.send(Message(0, 0, 1, 0, 0, "20.0"))
+    await gateway.send(Message(0, 0, 1, 0, 0, "21.0"))
+
+    assert not transport.writes
+
+    transport.messages.extend([wake_up, wake_up])
+    await anext(gateway.listen())
+
+    assert transport.writes == ["0;0;1;0;0;21.0\n"]
+
+    await anext(gateway.listen())
+
+    assert transport.writes == ["0;0;1;0;0;21.0\n"]
+
+
+@pytest.mark.usefixtures("child")
+@pytest.mark.parametrize(
+    ("message_schema", "wake_up"), WAKE_UP_MESSAGES, indirect=["message_schema"]
+)
+async def test_send_during_wake_up(
+    gateway: Gateway, node: Node, transport: MockTransport, wake_up: str
+) -> None:
+    """Test that a message sent while the node wakes up is not lost."""
+    node.sleeping = True
+    node.add_child(1, 6)
+    await gateway.send(Message(0, 0, 1, 0, 0, "20.0"))
+    await gateway.send(Message(0, 1, 1, 0, 0, "20.0"))
+    transport.messages.extend([wake_up, wake_up])
+    write = transport.write
+
+    async def write_and_send(decoded_message: str) -> None:
+        """Send new values while the first old value is written."""
+        await write(decoded_message)
+        if len(transport.writes) == 1:
+            await gateway.send(Message(0, 0, 1, 0, 0, "21.0"))
+            await gateway.send(Message(0, 1, 1, 0, 0, "21.0"))
+
+    with patch.object(transport, "write", side_effect=write_and_send):
+        await anext(gateway.listen())
+
+    assert transport.writes == ["0;0;1;0;0;20.0\n", "0;1;1;0;0;21.0\n"]
+    transport.writes.clear()
+
+    await anext(gateway.listen())
+
+    assert transport.writes == ["0;0;1;0;0;21.0\n"]
+
+
+@pytest.mark.usefixtures("child")
+@pytest.mark.parametrize("sleeping", [False, True])
+@pytest.mark.parametrize(
+    ("message_schema", "wake_up"), WAKE_UP_MESSAGES, indirect=["message_schema"]
+)
+async def test_send_invalid_message(
+    gateway: Gateway,
+    node: Node,
+    sleeping: bool,
+    transport: MockTransport,
+    wake_up: str,
+) -> None:
+    """Test that an invalid message is refused and not kept for a sleeping node."""
+    node.sleeping = sleeping
+
+    with pytest.raises(InvalidMessageError):
+        await gateway.send(Message(0, 0, 1, 0, 999, "20.0"))
+
+    transport.messages.append(wake_up)
+    await anext(gateway.listen())
+
+    assert not transport.writes
+
+
+@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
+@pytest.mark.parametrize(
+    ("ack", "write"),
+    [(False, "0;0;1;0;0;21.0\n"), (True, "0;0;1;1;0;21.0\n")],
+)
+async def test_set_child_value(
+    ack: bool,
+    child: Child,
+    gateway: Gateway,
+    transport: MockTransport,
+    write: str,
+) -> None:
+    """Test that a value is sent and that the stored value does not change."""
+    await gateway.set_child_value(0, 0, 0, "21.0", ack=ack)
+
+    assert transport.writes == [write]
+    assert child.values == {0: "20.0"}
+
+
+async def test_set_child_value_ack(
+    child: Child, gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that the stored value changes when the node sends the message back."""
+    await gateway.set_child_value(0, 0, 0, "21.0", ack=True)
+    transport.messages.append(transport.writes[0])
+
+    await anext(gateway.listen())
+
+    assert child.values == {0: "21.0"}
+
+
+@pytest.mark.parametrize(
+    ("message_schema", "wake_up"), WAKE_UP_MESSAGES, indirect=["message_schema"]
+)
+async def test_set_child_value_sleeping_node(
+    child: Child, gateway: Gateway, node: Node, transport: MockTransport, wake_up: str
+) -> None:
+    """Test that a value for a sleeping node is sent when the node wakes up."""
+    node.sleeping = True
+
+    await gateway.set_child_value(0, 0, 0, "21.0")
+
+    assert not transport.writes
+
+    transport.messages.append(wake_up)
+    await anext(gateway.listen())
+
+    assert transport.writes == ["0;0;1;0;0;21.0\n"]
+    assert child.values == {0: "20.0"}
+
+
+@pytest.mark.usefixtures("child")
+@pytest.mark.parametrize(
+    ("node_id", "child_id", "value_type", "error", "error_text"),
+    [
+        (1, 0, 0, MissingNodeError, "Node 1 not found"),
+        (0, 1, 0, MissingChildError, "Child 1 on node 0 not found"),
+        # V_HUM on S_TEMP.
+        (0, 0, 1, InvalidMessageError, "Invalid message type 1 for child type 6"),
+        # Not a value type in the protocol.
+        (0, 0, 999, InvalidMessageError, "Invalid message type 999 for child type 6"),
+    ],
+)
+async def test_set_child_value_error(
+    child_id: int,
+    error: type[Exception],
+    error_text: str,
+    gateway: Gateway,
+    node_id: int,
+    transport: MockTransport,
+    value_type: int,
+) -> None:
+    """Test that a value that the child can't have is not sent."""
+    with pytest.raises(error, match=error_text):
+        await gateway.set_child_value(node_id, child_id, value_type, "21.0")
+
+    assert not transport.writes
 
 
 @pytest.mark.usefixtures("child")

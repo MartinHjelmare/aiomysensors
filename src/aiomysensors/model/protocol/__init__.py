@@ -14,7 +14,7 @@ from awesomeversion import AwesomeVersion
 from aiomysensors.model.const import DEFAULT_PROTOCOL_VERSION
 
 from . import protocol_14, protocol_15, protocol_20, protocol_21, protocol_22
-from .message_handler import IncomingMessageHandlerBase, OutgoingMessageHandlerBase
+from .message_handler import IncomingMessageHandlerBase
 
 PROTOCOL_VERSIONS = {
     DEFAULT_PROTOCOL_VERSION: protocol_14,
@@ -29,7 +29,6 @@ class ProtocolType(Protocol):
     """Represent a protocol module type."""
 
     IncomingMessageHandler: type[IncomingMessageHandlerBase]
-    OutgoingMessageHandler: type[OutgoingMessageHandlerBase]
     Command: type[IntEnum]
     Presentation: type[IntEnum]
     SetReq: type[IntEnum]

@@ -168,6 +168,17 @@ class MessageSchema:
             raise InvalidMessageError(f"The ack must be either 0 or 1, got {ack}.")
         return 1 if ack else 0
 
+    def validate_value_type(self, value_type: int, *, child_type: int) -> None:
+        """Validate that the child type can have the value type."""
+        valid_value_types = self.protocol.VALID_MESSAGE_TYPES.get(child_type)
+
+        if valid_value_types and value_type not in valid_value_types:
+            raise InvalidMessageError(
+                f"Invalid message type {value_type} "
+                f"for child type {child_type}, "
+                f"expected one of {valid_value_types}"
+            )
+
     def validate_message_type(self, *, raw_message_type: str, command: int) -> int:
         """Validate a message type."""
         try:

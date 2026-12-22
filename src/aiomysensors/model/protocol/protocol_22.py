@@ -21,9 +21,6 @@ from .protocol_21 import (  # noqa: F401
 from .protocol_21 import (
     IncomingMessageHandler as IncomingMessageHandler21,
 )
-from .protocol_21 import (
-    OutgoingMessageHandler as OutgoingMessageHandler21,
-)
 
 VERSION = "2.2"
 
@@ -55,10 +52,6 @@ class IncomingMessageHandler(IncomingMessageHandler21):
         node.sleeping = True
 
         return await self._handle_sleep_buffer(message)
-
-
-class OutgoingMessageHandler(OutgoingMessageHandler21):
-    """Represent a handler for outgoing messages."""
 
 
 class Internal(IntEnum):

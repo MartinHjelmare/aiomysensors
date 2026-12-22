@@ -8,6 +8,7 @@ import logging
 from types import TracebackType
 from typing import Self
 
+from .exceptions import MissingChildError, MissingNodeError
 from .model.message import Message, MessageSchema
 from .model.node import Node
 from .model.protocol import (
@@ -15,6 +16,7 @@ from .model.protocol import (
     ProtocolType,
     get_protocol,
 )
+from .model.protocol.protocol_14 import Command
 from .persistence import Persistence
 from .transport import Transport
 
@@ -36,9 +38,6 @@ class Gateway:
         message_buffer = self._message_buffer = MessageBuffer()
         message_schema = self._message_schema = MessageSchema(protocol)
         self._incoming_message_handler = protocol.IncomingMessageHandler(
-            self, message_buffer, message_schema
-        )
-        self._outgoing_message_handler = protocol.OutgoingMessageHandler(
             self, message_buffer, message_schema
         )
         self._protocol_version: str | None = None
@@ -64,9 +63,6 @@ class Gateway:
         self._incoming_message_handler = protocol.IncomingMessageHandler(
             self, self._message_buffer, message_schema
         )
-        self._outgoing_message_handler = protocol.OutgoingMessageHandler(
-            self, self._message_buffer, message_schema
-        )
 
     async def listen(self) -> AsyncGenerator[Message]:
         """Listen and yield a message."""
@@ -80,19 +76,60 @@ class Gateway:
 
             yield message
 
-    async def send(self, message: Message, *, message_buffer: bool = True) -> None:
-        """Send a message."""
-        LOGGER.debug("Sending: %s", message)
-        if message_buffer:
-            message_handler = self._outgoing_message_handler.get_message_handler(
-                self.protocol, message
-            )
-            await message_handler(message)
-            return
+    async def send(self, message: Message) -> None:
+        """Send a message.
 
+        A set message for a sleeping node is sent when the node wakes up.
+        """
+        # Validate first, to not keep an invalid message for a sleeping node.
         decoded_message = message.to_string(self._message_schema)
 
+        node = self.nodes.get(message.node_id)
+        if message.command == Command.set and node and node.sleeping:
+            LOGGER.debug("Waiting for the node to wake up to send: %s", message)
+            self._message_buffer.set_messages[
+                (message.node_id, message.child_id, message.message_type)
+            ] = message
+            return
+
+        LOGGER.debug("Sending: %s", message)
         await self.transport.write(decoded_message)
+
+    async def set_child_value(
+        self,
+        node_id: int,
+        child_id: int,
+        value_type: int,
+        value: str,
+        *,
+        ack: bool = False,
+    ) -> None:
+        """Send a new value to a child.
+
+        The stored value of the child does not change until the node reports the value
+        or, if ack is set, sends the message back.
+        """
+        if node_id not in self.nodes:
+            raise MissingNodeError(node_id)
+
+        children = self.nodes[node_id].children
+        if child_id not in children:
+            raise MissingChildError(node_id, child_id)
+
+        self._message_schema.validate_value_type(
+            value_type, child_type=children[child_id].child_type
+        )
+
+        await self.send(
+            Message(
+                node_id=node_id,
+                child_id=child_id,
+                command=Command.set,
+                ack=1 if ack else 0,
+                message_type=value_type,
+                payload=value,
+            )
+        )
 
     async def __aenter__(self) -> Self:
         """Connect to the transport."""

@@ -21,9 +21,6 @@ from .protocol_15 import (  # noqa: F401
 from .protocol_15 import (
     IncomingMessageHandler as IncomingMessageHandler15,
 )
-from .protocol_15 import (
-    OutgoingMessageHandler as OutgoingMessageHandler15,
-)
 
 VERSION = "2.0"
 
@@ -54,14 +51,15 @@ def handle_missing_node_child[IncomingMessageHandlerT: IncomingMessageHandler](
                 command=Command.internal,
                 message_type=Internal.I_PRESENTATION,
             )
-            if (
+            key = (
                 presentation_message.node_id,
                 presentation_message.child_id,
                 presentation_message.message_type,
-            ) not in self._message_buffer.internal_messages:
-                await self._gateway.send(presentation_message, message_buffer=False)
-            # Buffer one message to avoid spamming gateway.
-            await self._gateway.send(presentation_message, message_buffer=True)
+            )
+            # Only request one presentation to avoid spamming gateway.
+            if key not in self._message_buffer.internal_messages:
+                await self._write(presentation_message)
+                self._message_buffer.internal_messages[key] = presentation_message
 
             raise
 
@@ -78,15 +76,14 @@ class IncomingMessageHandler(IncomingMessageHandler15):
         message: Message,
     ) -> Message:
         """Process the sleep buffer and send it to the woken node."""
-        node_messages = {
-            key: buffer_message
-            for key, buffer_message in self._message_buffer.set_messages.items()
-            if buffer_message.node_id == message.node_id
-        }
-        for key, buffer_message in node_messages.items():
-            await self._gateway.send(buffer_message, message_buffer=False)
-            # clear the sleep buffer for this node
-            self._message_buffer.set_messages.pop(key)
+        set_messages = self._message_buffer.set_messages
+        node_keys = [key for key in set_messages if key[0] == message.node_id]
+        for key in node_keys:
+            # A new message can replace the message in the buffer during a write.
+            buffer_message = set_messages[key]
+            await self._write(buffer_message)
+            if set_messages[key] is buffer_message:
+                set_messages.pop(key)
 
         return message
 
@@ -164,7 +161,7 @@ class IncomingMessageHandler(IncomingMessageHandler15):
             command=message.command,
             message_type=Internal.I_DISCOVER,
         )
-        await self._gateway.send(discover_message, message_buffer=False)
+        await self._write(discover_message)
         return message
 
     @handle_missing_node_child
@@ -191,10 +188,6 @@ class IncomingMessageHandler(IncomingMessageHandler15):
         node.sleeping = True
 
         return await self._handle_sleep_buffer(message)
-
-
-class OutgoingMessageHandler(OutgoingMessageHandler15):
-    """Represent a handler for outgoing messages."""
 
 
 class Presentation(IntEnum):
