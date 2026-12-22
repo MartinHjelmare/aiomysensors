@@ -39,7 +39,7 @@ async def start_gateway(gateway_factory: GatewayFactory) -> None:
             except MissingNodeError as err:
                 LOGGER.debug("Missing node: %s", err.node_id)
             except MissingChildError as err:
-                LOGGER.debug("Missing child: %s", err.child_id)
+                LOGGER.debug("Missing child: %s on node: %s", err.child_id, err.node_id)
             except InvalidMessageError as err:
                 LOGGER.warning("Invalid message: %s", err)
             except AIOMySensorsError:

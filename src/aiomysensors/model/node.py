@@ -10,6 +10,11 @@ from mashumaro.config import BaseConfig
 from aiomysensors.exceptions import MissingChildError
 
 
+def clamp_battery_level(battery_level: int) -> int:
+    """Return the battery level limited to the range 0-100."""
+    return min(max(battery_level, 0), 100)
+
+
 @dataclass(kw_only=True)
 class Node(DataClassDictMixin):
     """Represent a MySensors node."""
@@ -34,7 +39,7 @@ class Node(DataClassDictMixin):
     battery_level: int | None = field(
         default=None,
         metadata=field_options(
-            deserialize=lambda x: None if x is None else min(max(x, 0), 100)
+            deserialize=lambda x: None if x is None else clamp_battery_level(x)
         ),
     )
     sleeping: bool = False
@@ -68,7 +73,7 @@ class Node(DataClassDictMixin):
     def remove_child(self, child_id: int) -> None:
         """Remove a child."""
         if child_id not in self.children:
-            raise MissingChildError(child_id)
+            raise MissingChildError(self.node_id, child_id)
         self.children.pop(child_id)
 
 

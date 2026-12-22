@@ -92,6 +92,7 @@ def test_remove_child(node: Node, child: Child) -> None:
     with pytest.raises(MissingChildError) as exc:
         node.remove_child(child.child_id)
 
+    assert exc.value.node_id == node.node_id
     assert exc.value.child_id == child.child_id
 
 

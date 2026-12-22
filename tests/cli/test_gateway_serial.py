@@ -19,7 +19,7 @@ from aiomysensors.exceptions import (
     [
         None,
         MissingNodeError(1),
-        MissingChildError(1),
+        MissingChildError(1, 2),
         InvalidMessageError(),
         AIOMySensorsError(),
     ],
