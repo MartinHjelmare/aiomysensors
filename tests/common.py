@@ -1,5 +1,7 @@
 """Provide test tools."""
 
+import asyncio
+from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
 
@@ -61,3 +63,10 @@ class MockTransport(Transport):
     async def write(self, decoded_message: str) -> None:
         """Write a decoded message to the transport."""
         self.writes.append(decoded_message)
+
+
+async def wait_for(condition: Callable[[], bool]) -> None:
+    """Wait until the condition is true."""
+    async with asyncio.timeout(5):
+        while not condition():  # noqa: ASYNC110
+            await asyncio.sleep(0.001)

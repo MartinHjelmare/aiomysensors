@@ -74,7 +74,12 @@ class Gateway:
             message_handler = self._incoming_message_handler.get_message_handler(
                 self.protocol, message
             )
-            message = await message_handler(message)
+            try:
+                message = await message_handler(message)
+            finally:
+                # A handler can change a node before it raises.
+                if self.persistence:
+                    self.persistence.schedule_save()
 
             yield message
 
@@ -96,7 +101,6 @@ class Gateway:
         """Connect to the transport."""
         if self.persistence:
             await self.persistence.load()
-            await self.persistence.start()
         await self.transport.connect()
         return self
 
@@ -107,9 +111,11 @@ class Gateway:
         traceback: TracebackType | None,
     ) -> None:
         """Disconnect from the transport."""
-        await self.transport.disconnect()
-        if self.persistence:
-            await self.persistence.stop()
+        try:
+            await self.transport.disconnect()
+        finally:
+            if self.persistence:
+                await self.persistence.stop()
 
 
 @dataclass

@@ -1,16 +1,19 @@
 """Test the gateway."""
 
 import asyncio
-from unittest.mock import MagicMock, call
+import json
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
-from aiomysensors.exceptions import InvalidMessageError
+from aiomysensors import persistence
+from aiomysensors.exceptions import InvalidMessageError, TransportError
 from aiomysensors.gateway import Config, Gateway
 from aiomysensors.model.message import Message, MessageSchema
 from aiomysensors.model.node import Node
 from aiomysensors.model.protocol import PROTOCOL_VERSIONS
-from tests.common import MockTransport
+from tests.common import MockTransport, wait_for
 
 
 @pytest.mark.usefixtures("node", "child")
@@ -77,35 +80,65 @@ async def test_unset_protocol_version(
 
 
 async def test_persistence(
-    mock_file: MagicMock, persistence_data: str, transport: MockTransport
+    persistence_data: str, tmp_path: Path, transport: MockTransport
 ) -> None:
-    """Test gateway persistence."""
-    mock_file.read.return_value = persistence_data
-    gateway = Gateway(transport, Config(persistence_file="test_path.json"))
+    """Test that the gateway loads nodes and saves a removed node on exit."""
+    path = tmp_path / "persistence.json"
+    path.write_text(persistence_data)
+    gateway = Gateway(transport, Config(persistence_file=str(path)))
 
     assert not gateway.nodes
 
     async with gateway:
-        assert mock_file.read.call_count == 1
-        assert gateway.nodes
-        node = gateway.nodes.get(1)
-        assert node
-        assert node.battery_level == 0
-        assert node.children
-        child = node.children.get(1)
-        assert child
-        assert child.child_id == 1
-        assert child.child_type == 38
-        assert child.values
-        value = child.values.get(49)
-        assert value == "40.741894,-73.989311,12"
+        assert gateway.nodes[1].children[1].values[49] == "40.741894,-73.989311,12"
+        gateway.nodes.pop(1)
 
-        await asyncio.sleep(0.1)
+    assert "1" not in json.loads(path.read_text())
 
-        # First write call done by the save task.
-        assert mock_file.write.call_count == 1
-        assert mock_file.write.call_args == call(persistence_data)
 
-    # Second write call done when stopping save task.
-    assert mock_file.write.call_count == 2
-    assert mock_file.write.call_args == call(persistence_data)
+async def test_persistence_save_on_change(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, transport: MockTransport
+) -> None:
+    """Test that a node that presents is saved while the gateway is connected."""
+    monkeypatch.setattr(persistence, "SAVE_DELAY", 0)
+    path = tmp_path / "persistence.json"
+    transport.messages.append("1;255;0;0;17;2.0\n")
+    gateway = Gateway(transport, Config(persistence_file=str(path)))
+
+    async with gateway:
+        await anext(gateway.listen())
+
+        await wait_for(lambda: "1" in json.loads(path.read_text()))
+
+
+async def test_connect_error(tmp_path: Path, transport: MockTransport) -> None:
+    """Test that a failed connect leaves no task."""
+    path = tmp_path / "persistence.json"
+    gateway = Gateway(transport, Config(persistence_file=str(path)))
+    tasks = asyncio.all_tasks()
+
+    with (
+        patch.object(transport, "connect", side_effect=TransportError("Boom")),
+        pytest.raises(TransportError),
+    ):
+        await gateway.__aenter__()
+
+    assert asyncio.all_tasks() == tasks
+
+
+async def test_disconnect_error(
+    node: Node, tmp_path: Path, transport: MockTransport
+) -> None:
+    """Test that nodes are saved when the disconnect fails."""
+    path = tmp_path / "persistence.json"
+    gateway = Gateway(transport, Config(persistence_file=str(path)))
+    await gateway.__aenter__()
+    gateway.nodes[node.node_id] = node
+
+    with (
+        patch.object(transport, "disconnect", side_effect=TransportError("Boom")),
+        pytest.raises(TransportError),
+    ):
+        await gateway.__aexit__(None, None, None)
+
+    assert set(json.loads(path.read_text())) == {"0"}
