@@ -84,13 +84,16 @@ class Gateway:
         # Validate first, to not keep an invalid message for a sleeping node.
         decoded_message = message.to_string(self._message_schema)
 
-        node = self.nodes.get(message.node_id)
-        if message.command == Command.set and node and node.sleeping:
-            LOGGER.debug("Waiting for the node to wake up to send: %s", message)
-            self._message_buffer.set_messages[
-                (message.node_id, message.child_id, message.message_type)
-            ] = message
-            return
+        if message.command == Command.set:
+            set_messages = self._message_buffer.set_messages
+            key = (message.node_id, message.child_id, message.message_type)
+            node = self.nodes.get(message.node_id)
+            if node and node.sleeping:
+                LOGGER.debug("Waiting for the node to wake up to send: %s", message)
+                set_messages[key] = message
+                return
+            # An old message can wait if the node was sleeping before it restarted.
+            set_messages.pop(key, None)
 
         LOGGER.debug("Sending: %s", message)
         await self.transport.write(decoded_message)

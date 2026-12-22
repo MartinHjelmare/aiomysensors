@@ -163,6 +163,33 @@ async def test_send_during_wake_up(
 
 
 @pytest.mark.usefixtures("child")
+@pytest.mark.parametrize(
+    ("message_schema", "wake_up"), WAKE_UP_MESSAGES, indirect=["message_schema"]
+)
+async def test_send_after_restart(
+    gateway: Gateway, node: Node, transport: MockTransport, wake_up: str
+) -> None:
+    """Test that an old value is not written after a newer value."""
+    node.sleeping = True
+    await gateway.send(Message(0, 0, 1, 0, 0, "20.0"))
+    await gateway.send(Message(0, 1, 1, 0, 0, "20.0"))
+
+    # The node restarts and is awake.
+    presentation = f"0;255;0;0;17;{gateway.protocol_version}\n"
+    transport.messages.extend([presentation, wake_up])
+    await anext(gateway.listen())
+    await gateway.send(Message(0, 0, 1, 0, 0, "21.0"))
+
+    assert transport.writes == ["0;0;1;0;0;21.0\n"]
+    transport.writes.clear()
+
+    await anext(gateway.listen())
+
+    # Only the value of the other child was still waiting.
+    assert transport.writes == ["0;1;1;0;0;20.0\n"]
+
+
+@pytest.mark.usefixtures("child")
 @pytest.mark.parametrize("sleeping", [False, True])
 @pytest.mark.parametrize(
     ("message_schema", "wake_up"), WAKE_UP_MESSAGES, indirect=["message_schema"]
