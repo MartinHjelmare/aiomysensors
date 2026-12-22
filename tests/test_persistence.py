@@ -14,7 +14,7 @@ from aiomysensors import persistence as persistence_module
 from aiomysensors.exceptions import PersistenceReadError, PersistenceWriteError
 from aiomysensors.model.node import Node
 from aiomysensors.persistence import Persistence
-from tests.common import wait_for
+from tests.common import read_saved_ids, wait_for, wait_for_saved_ids
 
 NODE_DATA = {"node_id": 1, "node_type": 17, "protocol_version": "2.0"}
 
@@ -43,14 +43,14 @@ def short_interval_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(persistence_module, "SAVE_INTERVAL", 0.01)
 
 
+def list_files(folder: Path) -> list[Path]:
+    """Return the files in the folder."""
+    return list(folder.iterdir())
+
+
 def add_node(nodes: dict[int, Node], node_id: int = 1) -> None:
     """Add a node."""
     nodes[node_id] = Node(node_id=node_id, node_type=17, protocol_version="2.0")
-
-
-def saved_ids(path: Path) -> set[str]:
-    """Return the node ids in the persistence file."""
-    return set(json.loads(path.read_text()))
 
 
 @pytest.mark.parametrize(
@@ -62,7 +62,7 @@ async def test_load(
     nodes: dict[int, Node], path: Path, persistence: Persistence, persistence_data: str
 ) -> None:
     """Test persistence load."""
-    path.write_text(persistence_data)
+    await asyncio.to_thread(path.write_text, persistence_data)
 
     await persistence.load()
 
@@ -79,7 +79,7 @@ async def test_load_no_data(
     nodes: dict[int, Node], path: Path, persistence: Persistence
 ) -> None:
     """Test load of an empty file."""
-    path.write_text("")
+    await asyncio.to_thread(path.write_text, "")
 
     await persistence.load()
 
@@ -93,7 +93,7 @@ async def test_load_missing_file(
     await persistence.load()
 
     assert not nodes
-    assert path.read_text() == "{}"
+    assert await asyncio.to_thread(path.read_text) == "{}"
 
 
 async def test_load_os_error(tmp_path: Path) -> None:
@@ -118,7 +118,7 @@ async def test_load_bad_content(
     nodes: dict[int, Node], path: Path, persistence: Persistence, content: str
 ) -> None:
     """Test that bad content raises and that no node is loaded."""
-    path.write_text(content)
+    await asyncio.to_thread(path.write_text, content)
 
     with pytest.raises(PersistenceReadError):
         await persistence.load()
@@ -130,38 +130,39 @@ async def test_save(
     path: Path, persistence: Persistence, persistence_data: str
 ) -> None:
     """Test persistence save."""
-    path.write_text(persistence_data)
+    await asyncio.to_thread(path.write_text, persistence_data)
     await persistence.load()
-    path.unlink()
+    await asyncio.to_thread(path.unlink)
 
     await persistence.save()
 
-    assert path.read_text() == persistence_data
-    assert list(path.parent.iterdir()) == [path]
+    assert await asyncio.to_thread(path.read_text) == persistence_data
+    assert await asyncio.to_thread(list_files, path.parent) == [path]
 
 
 async def test_save_keeps_mode_and_symlink(
     nodes: dict[int, Node], path: Path, tmp_path: Path
 ) -> None:
     """Test that a save keeps the file mode and a symlink to the file."""
-    path.write_text("{}")
-    path.chmod(0o640)
+    await asyncio.to_thread(path.write_text, "{}")
+    await asyncio.to_thread(path.chmod, 0o640)
     link = tmp_path / "link.json"
-    link.symlink_to(path)
+    await asyncio.to_thread(link.symlink_to, path)
     add_node(nodes)
 
     await Persistence(nodes, str(link)).save()
 
-    assert link.is_symlink()
-    assert saved_ids(path) == {"1"}
-    assert path.stat().st_mode & 0o777 == 0o640
+    assert await asyncio.to_thread(link.is_symlink)
+    assert await read_saved_ids(path) == {"1"}
+    stat = await asyncio.to_thread(path.stat)
+    assert stat.st_mode & 0o777 == 0o640
 
 
 async def test_save_error_keeps_old_file(
     nodes: dict[int, Node], path: Path, persistence: Persistence
 ) -> None:
     """Test that a failed save keeps the old file and leaves no temporary file."""
-    path.write_text("{}")
+    await asyncio.to_thread(path.write_text, "{}")
     add_node(nodes)
 
     with (
@@ -170,8 +171,8 @@ async def test_save_error_keeps_old_file(
     ):
         await persistence.save()
 
-    assert path.read_text() == "{}"
-    assert list(path.parent.iterdir()) == [path]
+    assert await asyncio.to_thread(path.read_text) == "{}"
+    assert await asyncio.to_thread(list_files, path.parent) == [path]
 
 
 @pytest.mark.usefixtures("short_interval")
@@ -185,13 +186,13 @@ async def test_scheduled_save(
     for node_id in (1, 2):
         add_node(nodes, node_id)
         expected = {str(saved_id) for saved_id in nodes}
-        await wait_for(lambda expected=expected: saved_ids(path) == expected)
+        await wait_for_saved_ids(path, expected)
 
     await persistence.stop()
     add_node(nodes, 3)
     await asyncio.sleep(0.05)
 
-    assert saved_ids(path) == {"1", "2"}
+    assert await read_saved_ids(path) == {"1", "2"}
 
 
 async def test_stop_saves(
@@ -204,7 +205,7 @@ async def test_stop_saves(
 
     await persistence.stop()
 
-    assert saved_ids(path) == {"1"}
+    assert await read_saved_ids(path) == {"1"}
 
 
 @pytest.mark.usefixtures("short_interval")
@@ -221,9 +222,9 @@ async def test_scheduled_save_error(
     with patch.object(Path, "replace", side_effect=OSError("Boom")):
         await persistence.start()
         await wait_for(lambda: "Failed to write persistence file: Boom" in caplog.text)
-        assert path.read_text() == "{}"
+        assert await asyncio.to_thread(path.read_text) == "{}"
 
-    await wait_for(lambda: saved_ids(path) == {"1"})
+    await wait_for_saved_ids(path, {"1"})
     await persistence.stop()
 
 
@@ -273,7 +274,7 @@ async def test_stop_during_scheduled_save(
     cancel_stop: bool,
 ) -> None:
     """Test that stop waits for a write in progress and saves later changes."""
-    path.write_text("{}")
+    await asyncio.to_thread(path.write_text, "{}")
     add_node(nodes)
     await persistence.start()
     await wait_for(slow_write.started.is_set)
@@ -288,7 +289,7 @@ async def test_stop_during_scheduled_save(
     await asyncio.wait([stop_task])
 
     assert stop_task.cancelled() is cancel_stop
-    await wait_for(lambda: saved_ids(path) == {"1", "2"})
+    await wait_for_saved_ids(path, {"1", "2"})
 
 
 async def test_cancelled_save_does_not_replace_later_save(
@@ -308,7 +309,7 @@ async def test_cancelled_save_does_not_replace_later_save(
     await stop_task
 
     assert save_task.cancelled()
-    assert saved_ids(path) == {"1", "2"}
+    assert await read_saved_ids(path) == {"1", "2"}
 
 
 def test_save_in_progress_when_loop_ends(
@@ -337,19 +338,20 @@ def test_save_in_progress_when_loop_ends(
 
     asyncio.run(main())
 
-    assert saved_ids(path) == {"1", "2"}
+    assert set(json.loads(path.read_text())) == {"1", "2"}
 
 
 async def test_temporary_file_is_private(
     nodes: dict[int, Node], path: Path, persistence: Persistence
 ) -> None:
     """Test that the temporary file gets the mode of the old file from the start."""
-    path.write_text("{}")
-    path.chmod(0o600)
+    await asyncio.to_thread(path.write_text, "{}")
+    await asyncio.to_thread(path.chmod, 0o600)
     add_node(nodes)
 
     with patch.object(persistence_module.shutil, "copymode") as copymode:
         await persistence.save()
 
     assert copymode.call_count == 1
-    assert path.stat().st_mode & 0o777 == 0o600
+    stat = await asyncio.to_thread(path.stat)
+    assert stat.st_mode & 0o777 == 0o600

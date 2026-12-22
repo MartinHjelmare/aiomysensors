@@ -1,7 +1,6 @@
 """Test the gateway."""
 
 import asyncio
-import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,7 +12,7 @@ from aiomysensors.gateway import Config, Gateway
 from aiomysensors.model.message import Message, MessageSchema
 from aiomysensors.model.node import Node
 from aiomysensors.model.protocol import PROTOCOL_VERSIONS
-from tests.common import MockTransport, wait_for
+from tests.common import MockTransport, read_saved_ids, wait_for_saved_ids
 
 
 @pytest.mark.usefixtures("node", "child")
@@ -84,7 +83,7 @@ async def test_persistence(
 ) -> None:
     """Test that the gateway loads nodes and saves a removed node on exit."""
     path = tmp_path / "persistence.json"
-    path.write_text(persistence_data)
+    await asyncio.to_thread(path.write_text, persistence_data)
     gateway = Gateway(transport, Config(persistence_file=str(path)))
 
     assert not gateway.nodes
@@ -93,7 +92,7 @@ async def test_persistence(
         assert gateway.nodes[1].children[1].values[49] == "40.741894,-73.989311,12"
         gateway.nodes.pop(1)
 
-    assert "1" not in json.loads(path.read_text())
+    assert "1" not in await read_saved_ids(path)
 
 
 async def test_persistence_scheduled_save(
@@ -108,7 +107,7 @@ async def test_persistence_scheduled_save(
     async with gateway:
         await anext(gateway.listen())
 
-        await wait_for(lambda: "1" in json.loads(path.read_text()))
+        await wait_for_saved_ids(path, {"1"})
 
 
 async def test_connect_error(tmp_path: Path, transport: MockTransport) -> None:
@@ -141,4 +140,4 @@ async def test_disconnect_error(
     ):
         await gateway.__aexit__(None, None, None)
 
-    assert set(json.loads(path.read_text())) == {"0"}
+    assert await read_saved_ids(path) == {"0"}

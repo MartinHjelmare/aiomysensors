@@ -76,10 +76,9 @@ lint.ignore = [
 ]
 lint.per-file-ignores."setup.py" = [ "D100" ]
 lint.per-file-ignores."tests/**/*" = [
-  "ASYNC240", # blocking-path-method-in-async-function
-  "FBT001",   # boolean-type-hint-positional-argument
-  "PLR0917",  # too-many-positional-arguments
-  "S101",     # assert
+  "FBT001",  # boolean-type-hint-positional-argument
+  "PLR0917", # too-many-positional-arguments
+  "S101",    # assert
 ]
 lint.isort.force-sort-within-sections = true
 lint.isort.known-first-party = [ "aiomysensors", "tests" ]

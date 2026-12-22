@@ -3,6 +3,8 @@
 import asyncio
 from collections.abc import Callable
 from copy import deepcopy
+import json
+from pathlib import Path
 from typing import Any
 
 from aiomysensors.transport import Transport
@@ -70,3 +72,15 @@ async def wait_for(condition: Callable[[], bool]) -> None:
     async with asyncio.timeout(5):
         while not condition():  # noqa: ASYNC110
             await asyncio.sleep(0.001)
+
+
+async def read_saved_ids(path: Path) -> set[str]:
+    """Return the node ids in the persistence file."""
+    return set(json.loads(await asyncio.to_thread(path.read_text)))
+
+
+async def wait_for_saved_ids(path: Path, node_ids: set[str]) -> None:
+    """Wait until the persistence file has the node ids."""
+    async with asyncio.timeout(5):
+        while await read_saved_ids(path) != node_ids:
+            pass
