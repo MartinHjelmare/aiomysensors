@@ -2,20 +2,10 @@
 
 from abc import abstractmethod
 import asyncio
-import contextlib
 from dataclasses import dataclass
 from enum import Enum
-import logging
-import uuid
-
-from aiomqtt import Client as AsyncioClient
-from aiomqtt import MqttError
-
-from aiomysensors.exceptions import TransportError, TransportFailedError
 
 from . import Transport
-
-PAHO_MQTT_LOGGER = logging.getLogger("paho.mqtt.client")
 
 
 class MQTTMessageType(Enum):
@@ -171,98 +161,3 @@ class MQTTTransport(Transport):
 
         # prefix/node_id/child_id/command/ack/message_type : payload
         return f"{self.out_prefix}/{partial_topic}", payload, int(ack)
-
-
-class MQTTClient(MQTTTransport):
-    """Represent an MQTT client."""
-
-    def __init__(
-        self,
-        host: str,
-        port: int = 1883,
-        in_prefix: str = "mygateway1-out",
-        out_prefix: str = "mygateway1-in",
-    ) -> None:
-        """Set up client."""
-        super().__init__(in_prefix=in_prefix, out_prefix=out_prefix)
-        self._host = host
-        self._port = port
-        self._client: AsyncioClient | None = None
-        self._incoming_task: asyncio.Task | None = None
-
-    async def _connect(self) -> None:
-        """Connect to the broker.
-
-        Raise TransportError if the connection failed.
-        """
-        if self._client is not None or self._incoming_task is not None:
-            raise RuntimeError("Client needs to disconnect before connecting again.")
-
-        self._client = AsyncioClient(
-            self._host,
-            self._port,
-            identifier=f"aiomysensors-{uuid.uuid4().int}",
-            logger=PAHO_MQTT_LOGGER,
-            clean_session=True,
-        )
-        try:
-            await self._client.__aenter__()
-        except MqttError as err:
-            raise TransportError from err
-
-        self._incoming_task = asyncio.create_task(self._handle_incoming())
-
-    async def _disconnect(self) -> None:
-        """Disconnect from the broker."""
-        if not self._client or not self._incoming_task:
-            raise RuntimeError("Client needs to connect before disconnecting.")
-
-        self._incoming_task.cancel()
-        await self._incoming_task
-        self._incoming_task = None
-        with contextlib.suppress(MqttError):
-            await self._client.__aexit__(None, None, None)
-
-        self._client = None
-
-    async def _publish(self, topic: str, payload: str, qos: int) -> None:
-        """Publish to topic.
-
-        Raise TransportError if the publish failed.
-        """
-        if not self._client:
-            raise RuntimeError("Client needs to connect before publishing.")
-
-        params: dict = {"qos": qos, "retain": False, "timeout": 10}
-        if payload:
-            params["payload"] = payload
-
-        try:
-            await self._client.publish(topic, **params)
-        except MqttError as err:
-            raise TransportFailedError from err
-
-    async def _subscribe(self, topic: str, qos: int) -> None:
-        """Subscribe to topic.
-
-        Raise TransportError if the subscribe failed.
-        """
-        if not self._client:
-            raise RuntimeError("Client needs to connect before subscribing.")
-
-        try:
-            await self._client.subscribe(topic, qos=qos, timeout=10)
-        except MqttError as err:
-            raise TransportError from err
-
-    async def _handle_incoming(self) -> None:
-        """Handle incoming messages."""
-        if not self._client:
-            raise RuntimeError("Client not connected.")
-        try:
-            async for message in self._client.messages:
-                self._receive(message.topic.value, message.payload.decode())
-        except MqttError as err:
-            self._receive_error(
-                TransportFailedError(f"Failed to receive message: {err}"),
-            )

@@ -1,6 +1,7 @@
 """Provide common fixtures."""
 
 from collections.abc import Generator
+from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -14,6 +15,14 @@ from aiomysensors.model.protocol import get_protocol
 from tests.common import MockTransport
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
+
+# The cli extra installs aiomqtt and typer.
+# Skip the tests that need them when the extra is not installed.
+collect_ignore: list[str] = []
+if find_spec("aiomqtt") is None:
+    collect_ignore.append("transport/test_mqtt_client.py")
+if find_spec("aiomqtt") is None or find_spec("typer") is None:
+    collect_ignore.extend(["cli", "test_dunder_main.py"])
 
 
 @pytest.fixture(name="message_schema")
