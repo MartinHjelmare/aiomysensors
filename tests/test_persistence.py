@@ -291,6 +291,27 @@ async def test_stop_during_scheduled_save(
     assert saved_ids(path) == {"1", "2"}
 
 
+async def test_save_cancelled_twice(
+    nodes: dict[int, Node], path: Path, persistence: Persistence, slow_write: SlowWrite
+) -> None:
+    """Test that a save that is cancelled twice still blocks a later save."""
+    add_node(nodes)
+    save_task = asyncio.create_task(persistence.save())
+    await wait_for(slow_write.started.is_set)
+    for _ in range(2):
+        save_task.cancel()
+        await asyncio.sleep(0.01)
+    assert not save_task.done()
+    add_node(nodes, 2)
+    stop_task = asyncio.create_task(persistence.stop())
+
+    slow_write.finish.set()
+    await stop_task
+
+    assert save_task.cancelled()
+    assert saved_ids(path) == {"1", "2"}
+
+
 def test_save_in_progress_when_loop_ends(
     nodes: dict[int, Node], path: Path, persistence: Persistence, slow_write: SlowWrite
 ) -> None:

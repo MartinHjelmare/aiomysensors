@@ -1,6 +1,7 @@
 """Provide persistence."""
 
 import asyncio
+from contextlib import suppress
 from dataclasses import dataclass, field
 import json
 import logging
@@ -57,7 +58,9 @@ class Persistence:
             except asyncio.CancelledError:
                 # The thread can't be cancelled. Wait for it while the lock is held,
                 # so that it can't replace the data of a later save.
-                await asyncio.wait([write_future])
+                while not write_future.done():
+                    with suppress(asyncio.CancelledError):
+                        await asyncio.wait([write_future])
                 raise
             except OSError as err:
                 raise PersistenceWriteError(err) from err
