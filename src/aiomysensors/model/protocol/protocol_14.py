@@ -8,6 +8,8 @@ from enum import IntEnum
 import time
 from typing import Any
 
+from awesomeversion import AwesomeVersionException
+
 from aiomysensors.exceptions import (
     InvalidMessageError,
     MissingChildError,
@@ -20,7 +22,7 @@ from aiomysensors.model.const import (
     SYSTEM_CHILD_ID,
 )
 from aiomysensors.model.message import Message
-from aiomysensors.model.node import Node
+from aiomysensors.model.node import Node, clamp_battery_level
 
 from .message_handler import IncomingMessageHandlerBase, OutgoingMessageHandlerBase
 
@@ -52,6 +54,9 @@ def handle_missing_protocol_version[IncomingMessageHandlerT: IncomingMessageHand
                 not in (
                     Internal.I_LOG_MESSAGE,
                     Internal.I_GATEWAY_READY,
+                    # Don't answer an invalid version with a new request,
+                    # to avoid an endless loop.
+                    Internal.I_VERSION,
                 )
             ):
                 version_message = Message(
@@ -94,10 +99,11 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
                 node_type=message.message_type,
                 protocol_version=message.payload,
             )
-            self._gateway.nodes[node.node_id] = node
             if message.node_id == 0:
                 # Set the gateway protocol version.
+                # Do this first, to not add the node if the version is invalid.
                 message = await self.handle_i_version(message)
+            self._gateway.nodes[node.node_id] = node
             return message
 
         # this is a presentation of a child sensor
@@ -122,7 +128,7 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
             raise MissingNodeError(message.node_id)
 
         if message.child_id not in self._gateway.nodes[message.node_id].children:
-            raise MissingChildError(message.node_id)
+            raise MissingChildError(message.node_id, message.child_id)
 
         child = self._gateway.nodes[message.node_id].children[message.child_id]
 
@@ -163,7 +169,7 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
             raise MissingNodeError(message.node_id)
 
         if message.child_id not in self._gateway.nodes[message.node_id].children:
-            raise MissingChildError(message.node_id)
+            raise MissingChildError(message.node_id, message.child_id)
 
         value = (
             self._gateway.nodes[message.node_id]
@@ -219,7 +225,14 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
         message: Message,
     ) -> Message:
         """Process an internal version message."""
-        self._gateway.protocol_version = message.payload
+        try:
+            self._gateway.protocol_version = message.payload
+        except (AwesomeVersionException, ValueError) as err:
+            # A version number with too many digits raises ValueError.
+            raise InvalidMessageError(
+                f"Invalid protocol version, got {message.payload!r}."
+            ) from err
+
         return message
 
     async def handle_i_id_request(
@@ -287,8 +300,16 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
         if message.node_id not in self._gateway.nodes:
             raise MissingNodeError(message.node_id)
 
-        self._gateway.nodes[message.node_id].battery_level = round(
-            float(message.payload)
+        try:
+            battery_level = round(float(message.payload))
+        except (ValueError, OverflowError) as err:
+            # Infinity raises OverflowError.
+            raise InvalidMessageError(
+                f"The battery level must be a number, got {message.payload!r}."
+            ) from err
+
+        self._gateway.nodes[message.node_id].battery_level = clamp_battery_level(
+            battery_level
         )
         return message
 

@@ -55,9 +55,11 @@ class Gateway:
 
     @protocol_version.setter
     def protocol_version(self, value: str) -> None:
-        """Return the protocol version."""
+        """Set the protocol version."""
+        # Get the protocol first, to not change any state if the version is invalid.
+        protocol = get_protocol(value)
         self._protocol_version = value
-        protocol = self._protocol = get_protocol(self._protocol_version)
+        self._protocol = protocol
         message_schema = self._message_schema = MessageSchema(protocol)
         self._incoming_message_handler = protocol.IncomingMessageHandler(
             self, self._message_buffer, message_schema
