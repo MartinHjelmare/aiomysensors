@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.15.0 (2026-12-22)
+
+### Bug Fixes
+
+- Handle stream transport read errors and payloads with delimiter
+  ([#596](https://github.com/MartinHjelmare/aiomysensors/pull/596),
+  [`3acb3d5`](https://github.com/MartinHjelmare/aiomysensors/commit/3acb3d5c37b339703dccdf409c92125881b3cd54))
+
+### Breaking Changes
+
+- The stream transport raises TransportFailedError instead of TransportReadError at end of stream.
+  Trailing spaces in the payload of a read message are kept.
+
+
 ## v0.14.0 (2026-12-22)
 
 ### Bug Fixes
