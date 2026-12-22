@@ -273,6 +273,7 @@ async def test_stop_during_scheduled_save(
     cancel_stop: bool,
 ) -> None:
     """Test that stop waits for a write in progress and saves later changes."""
+    path.write_text("{}")
     add_node(nodes)
     await persistence.start()
     await wait_for(slow_write.started.is_set)
@@ -283,27 +284,25 @@ async def test_stop_during_scheduled_save(
 
     if cancel_stop:
         stop_task.cancel()
-        await asyncio.sleep(0.01)
     slow_write.finish.set()
     await asyncio.wait([stop_task])
 
     assert stop_task.cancelled() is cancel_stop
-    assert saved_ids(path) == {"1", "2"}
+    await wait_for(lambda: saved_ids(path) == {"1", "2"})
 
 
-async def test_save_cancelled_twice(
+async def test_cancelled_save_does_not_replace_later_save(
     nodes: dict[int, Node], path: Path, persistence: Persistence, slow_write: SlowWrite
 ) -> None:
-    """Test that a save that is cancelled twice still blocks a later save."""
+    """Test that a cancelled save can't write old data over new data."""
     add_node(nodes)
     save_task = asyncio.create_task(persistence.save())
     await wait_for(slow_write.started.is_set)
-    for _ in range(2):
-        save_task.cancel()
-        await asyncio.sleep(0.01)
-    assert not save_task.done()
+    save_task.cancel()
     add_node(nodes, 2)
     stop_task = asyncio.create_task(persistence.stop())
+    await asyncio.sleep(0.01)
+    assert not stop_task.done()
 
     slow_write.finish.set()
     await stop_task

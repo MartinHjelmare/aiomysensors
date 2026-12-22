@@ -1,13 +1,13 @@
 """Provide persistence."""
 
 import asyncio
-from contextlib import suppress
 from dataclasses import dataclass, field
 import json
 import logging
 import os
 from pathlib import Path
 import shutil
+import threading
 from uuid import uuid4
 
 from mashumaro.exceptions import MissingField
@@ -25,8 +25,8 @@ class Persistence:
 
     nodes: dict[int, Node]
     path: str
-    _save_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
     _save_task: asyncio.Task[None] | None = field(default=None, init=False)
+    _write_lock: threading.Lock = field(default_factory=threading.Lock, init=False)
 
     async def load(self, path: str | None = None) -> None:
         """Load the stored data."""
@@ -48,25 +48,13 @@ class Persistence:
 
     async def save(self) -> None:
         """Save data."""
-        async with self._save_lock:
-            data = {node.node_id: node.to_dict() for node in self.nodes.values()}
-            content = json.dumps(data, sort_keys=True, indent=2)
-            # Use a future, not a task, since asyncio.run cancels all tasks at the end.
-            write_future = asyncio.get_running_loop().run_in_executor(
-                None, _write_file, self.path, content
-            )
+        data = {node.node_id: node.to_dict() for node in self.nodes.values()}
+        content = json.dumps(data, sort_keys=True, indent=2)
 
-            try:
-                await asyncio.shield(write_future)
-            except asyncio.CancelledError:
-                # The thread can't be cancelled. Wait for it while the lock is held,
-                # so that it can't replace the data of a later save.
-                while not write_future.done():
-                    with suppress(asyncio.CancelledError):
-                        await asyncio.wait([write_future])
-                raise
-            except OSError as err:
-                raise PersistenceWriteError(err) from err
+        try:
+            await asyncio.to_thread(self._write, content)
+        except OSError as err:
+            raise PersistenceWriteError(err) from err
 
     async def start(self) -> None:
         """Start the scheduled saving of data."""
@@ -84,13 +72,19 @@ class Persistence:
 
     async def stop(self) -> None:
         """Stop the scheduled saving of data and save a final time."""
-        try:
-            if self._save_task:
-                self._save_task.cancel()
-                await asyncio.wait([self._save_task])
-                self._save_task = None
-        finally:
-            await self.save()
+        if self._save_task:
+            self._save_task.cancel()
+            await asyncio.wait([self._save_task])
+            self._save_task = None
+
+        await self.save()
+
+    def _write(self, content: str) -> None:
+        """Write the content to the persistence file."""
+        # The thread of a cancelled save keeps running. Wait for it,
+        # so that it can't replace the data of a later save.
+        with self._write_lock:
+            _write_file(self.path, content)
 
 
 def _write_file(path: str, content: str) -> None:
