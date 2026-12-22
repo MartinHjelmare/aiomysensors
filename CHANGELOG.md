@@ -2,6 +2,26 @@
 
 <!-- version list -->
 
+## v0.14.0 (2026-12-22)
+
+### Bug Fixes
+
+- Import aiomysensors without aiomqtt
+  ([#595](https://github.com/MartinHjelmare/aiomysensors/pull/595),
+  [`48c69e5`](https://github.com/MartinHjelmare/aiomysensors/commit/48c69e52492da5d00210242159a8845df45d72e7))
+
+### Documentation
+
+- Update semantic-release commit parsing link
+  ([#590](https://github.com/MartinHjelmare/aiomysensors/pull/590),
+  [`edc587e`](https://github.com/MartinHjelmare/aiomysensors/commit/edc587e63fc9354efb3d25cf7783559bcab6a64c))
+
+### Breaking Changes
+
+- MQTTClient and PAHO_MQTT_LOGGER can no longer be imported from aiomysensors.transport.mqtt. Import
+  them from aiomysensors.transport.mqtt_client.
+
+
 ## v0.13.0 (2026-05-02)
 
 ### Features
