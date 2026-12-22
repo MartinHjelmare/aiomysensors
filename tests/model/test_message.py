@@ -40,6 +40,28 @@ def test_load(message_schema: MessageSchema) -> None:
     assert msg.payload == "57"
 
 
+@pytest.mark.parametrize("message_schema", ["2.0", "2.1", "2.2"], indirect=True)
+@pytest.mark.parametrize(
+    ("line", "payload"),
+    [
+        ("1;1;1;0;47;a;b;c\n", "a;b;c"),
+        ("1;1;1;0;47;a;b;c", "a;b;c"),
+        ("1;1;1;0;47;text with end space \n", "text with end space "),
+        ("1;1;1;0;47; \r\n", " "),
+        ("1;1;1;0;47;;\n", ";"),
+    ],
+)
+def test_load_payload(message_schema: MessageSchema, line: str, payload: str) -> None:
+    """Test load of message keeps the payload as it is."""
+    msg = Message.from_string(line, message_schema)
+    assert msg.node_id == 1
+    assert msg.child_id == 1
+    assert msg.command == 1
+    assert msg.ack == 0
+    assert msg.message_type == 47
+    assert msg.payload == payload
+
+
 @pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
 def test_load_internal_id_request(message_schema: MessageSchema) -> None:
     """Test load internal id request message."""
