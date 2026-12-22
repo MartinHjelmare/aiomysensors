@@ -11,7 +11,6 @@ import pytest
 
 from aiomysensors.exceptions import TransportError, TransportFailedError
 from aiomysensors.model.message import Message, MessageSchema
-from aiomysensors.transport import mqtt as mqtt_module
 from aiomysensors.transport.mqtt_client import PAHO_MQTT_LOGGER, MQTTClient
 
 HOST = "mqtt.org"
@@ -243,17 +242,3 @@ async def test_subscribe_failure(mqtt: AsyncMock) -> None:
         await transport.connect()
 
     assert mqtt.call_count == 1
-
-
-def test_deprecated_import_path() -> None:
-    """Test that the moved names can still be imported from the MQTT module."""
-    with pytest.warns(DeprecationWarning, match="mqtt_client"):
-        from aiomysensors.transport.mqtt import MQTTClient as DeprecatedMQTTClient  # noqa: PLC0415
-
-    assert DeprecatedMQTTClient is MQTTClient
-
-    with pytest.warns(DeprecationWarning, match="PAHO_MQTT_LOGGER"):
-        assert mqtt_module.PAHO_MQTT_LOGGER is PAHO_MQTT_LOGGER
-
-    with pytest.raises(AttributeError, match="no attribute 'missing'"):
-        _ = mqtt_module.missing

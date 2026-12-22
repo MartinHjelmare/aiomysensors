@@ -4,8 +4,6 @@ from abc import abstractmethod
 import asyncio
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
-import warnings
 
 from . import Transport
 
@@ -163,21 +161,3 @@ class MQTTTransport(Transport):
 
         # prefix/node_id/child_id/command/ack/message_type : payload
         return f"{self.out_prefix}/{partial_topic}", payload, int(ack)
-
-
-_MOVED_TO_MQTT_CLIENT = ("MQTTClient", "PAHO_MQTT_LOGGER")
-
-
-def __getattr__(name: str) -> Any:  # noqa: ANN401
-    """Return a name moved to the MQTT client module, with a deprecation warning."""
-    if name in _MOVED_TO_MQTT_CLIENT:
-        warnings.warn(
-            f"Importing {name} from aiomysensors.transport.mqtt is deprecated, "
-            "import it from aiomysensors.transport.mqtt_client",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from . import mqtt_client  # noqa: PLC0415
-
-        return getattr(mqtt_client, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
