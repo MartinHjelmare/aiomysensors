@@ -16,6 +16,10 @@ class Transport(ABC):
     """Represent a MySensors transport.
 
     Method callers should handle TransportError.
+    TransportFailedError means that the transport can't be used anymore.
+    The caller should disconnect and connect again.
+    TransportReadError means that one message could not be read.
+    The caller can read again.
     """
 
     @abstractmethod
@@ -69,22 +73,53 @@ class StreamTransport(Transport):
             pass
 
     async def read(self) -> str:
-        """Return a decoded message."""
+        """Return a decoded message.
+
+        A line over the stream limit is discarded up to the next terminator,
+        then TransportReadError is raised.
+        """
         if self.reader is None:
             raise TransportError("Not connected to stream transport.")
 
+        # The outer try also handles errors from discarding a line over the limit.
         try:
-            read = await self.reader.readuntil(TERMINATOR)
-        except asyncio.LimitOverrunError as err:
-            raise TransportReadError(err) from err
+            try:
+                read = await self.reader.readuntil(TERMINATOR)
+            except asyncio.LimitOverrunError as err:
+                await self._discard_line(self.reader, err.consumed)
+                raise TransportReadError(err) from err
         except asyncio.IncompleteReadError as err:
-            raise TransportReadError(err, err.partial) from err
+            raise TransportFailedError(
+                "Stream transport connection closed. "
+                f"Partial bytes read: {err.partial!r}",
+            ) from err
         except OSError as err:
             raise TransportFailedError(
                 f"Failed reading from stream transport: {err}",
             ) from err
 
-        return read.decode()
+        try:
+            return read.decode()
+        except UnicodeDecodeError as err:
+            raise TransportReadError(err, read) from err
+
+    @staticmethod
+    async def _discard_line(reader: asyncio.StreamReader, consumed: int) -> None:
+        """Discard a line that is longer than the stream limit.
+
+        Remove the bytes up to and including the next terminator from the buffer,
+        so that the next read starts on the next line. This waits for the
+        terminator. If the read is cancelled during the wait, the next read
+        starts inside the long line.
+        """
+        while True:
+            await reader.readexactly(consumed)
+            try:
+                await reader.readuntil(TERMINATOR)
+            except asyncio.LimitOverrunError as err:
+                consumed = err.consumed
+            else:
+                return
 
     async def write(self, decoded_message: str) -> None:
         """Write a decoded message to the transport."""

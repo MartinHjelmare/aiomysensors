@@ -9,7 +9,6 @@ import pytest
 from aiomysensors.exceptions import (
     TransportError,
     TransportFailedError,
-    TransportReadError,
 )
 from aiomysensors.transport.serial import SerialTransport
 
@@ -130,20 +129,13 @@ async def test_read_failure(serial: AsyncMock) -> None:
     assert serial.call_count == 1
     assert serial.call_args == call(url="/test", baudrate=123456)
 
-    mock_reader.readuntil.side_effect = asyncio.LimitOverrunError("Boom", consumed=2)
-
-    with pytest.raises(TransportReadError):
-        await transport.read()
-
     mock_reader.readuntil.side_effect = asyncio.IncompleteReadError(
         partial=b"partial_test",
         expected=20,
     )
 
-    with pytest.raises(TransportReadError) as exc_info:
+    with pytest.raises(TransportFailedError, match="partial_test"):
         await transport.read()
-
-    assert exc_info.value.partial_bytes == b"partial_test"
 
     mock_reader.readuntil.side_effect = OSError("Boom")
 

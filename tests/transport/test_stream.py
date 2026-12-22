@@ -1,0 +1,139 @@
+"""Test the stream transport with a real stream reader."""
+
+import asyncio
+from unittest.mock import AsyncMock
+
+import pytest
+
+from aiomysensors.exceptions import TransportFailedError, TransportReadError
+from aiomysensors.transport import StreamTransport
+
+LIMIT = 16
+
+
+class MockStreamTransport(StreamTransport):
+    """Represent a stream transport with a real stream reader."""
+
+    def __init__(self) -> None:
+        """Set up the transport."""
+        super().__init__()
+        self.stream_reader = asyncio.StreamReader(limit=LIMIT)
+
+    async def _open_connection(
+        self,
+    ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        """Open the stream connection."""
+        return self.stream_reader, AsyncMock(spec=asyncio.StreamWriter)
+
+
+@pytest.fixture(name="transport")
+async def transport_fixture() -> MockStreamTransport:
+    """Return a connected stream transport."""
+    transport = MockStreamTransport()
+    await transport.connect()
+    return transport
+
+
+async def test_read_lines(transport: MockStreamTransport) -> None:
+    """Test reading lines."""
+    transport.stream_reader.feed_data(b"0;0;3;0;14;a\n1;1;1;0;47;b\n")
+
+    assert await transport.read() == "0;0;3;0;14;a\n"
+    assert await transport.read() == "1;1;1;0;47;b\n"
+
+
+async def test_read_not_utf8(transport: MockStreamTransport) -> None:
+    """Test reading bytes that are not UTF-8."""
+    transport.stream_reader.feed_data(b"\xff\xfe\n0;0;3;0;14;a\n")
+
+    with pytest.raises(TransportReadError) as exc_info:
+        await transport.read()
+
+    assert exc_info.value.partial_bytes == b"\xff\xfe\n"
+    assert await transport.read() == "0;0;3;0;14;a\n"
+
+
+async def test_read_line_over_limit(transport: MockStreamTransport) -> None:
+    """Test reading a line that is longer than the stream limit."""
+    transport.stream_reader.feed_data(b"x" * (LIMIT * 2) + b"\n0;0;3;0;14;a\n")
+
+    with pytest.raises(TransportReadError):
+        await transport.read()
+
+    assert await transport.read() == "0;0;3;0;14;a\n"
+
+
+async def test_read_two_lines_over_limit(transport: MockStreamTransport) -> None:
+    """Test reading two lines in a row that are longer than the stream limit."""
+    transport.stream_reader.feed_data(
+        b"x" * (LIMIT * 2) + b"\n" + b"y" * (LIMIT * 2) + b"\n0;0;3;0;14;a\n"
+    )
+
+    with pytest.raises(TransportReadError):
+        await transport.read()
+
+    with pytest.raises(TransportReadError):
+        await transport.read()
+
+    assert await transport.read() == "0;0;3;0;14;a\n"
+
+
+async def test_read_line_over_limit_in_parts(
+    transport: MockStreamTransport,
+) -> None:
+    """Test reading a line over the stream limit that arrives in parts."""
+    reader = transport.stream_reader
+    reader.feed_data(b"x" * (LIMIT + 1))
+    read_task = asyncio.create_task(transport.read())
+    await asyncio.sleep(0)
+
+    for _ in range(3):
+        reader.feed_data(b"y" * LIMIT)
+        await asyncio.sleep(0)
+
+    assert not read_task.done()
+
+    reader.feed_data(b"end\n0;0;3;0;14;a\n")
+
+    with pytest.raises(TransportReadError):
+        await read_task
+
+    assert await transport.read() == "0;0;3;0;14;a\n"
+
+
+async def test_read_end_of_stream(transport: MockStreamTransport) -> None:
+    """Test reading when the connection is closed."""
+    transport.stream_reader.feed_data(b"0;0;3")
+    transport.stream_reader.feed_eof()
+
+    with pytest.raises(TransportFailedError, match="0;0;3"):
+        await transport.read()
+
+    # The error stays the same on the next read.
+    with pytest.raises(TransportFailedError):
+        await transport.read()
+
+
+async def test_read_end_of_stream_in_line_over_limit(
+    transport: MockStreamTransport,
+) -> None:
+    """Test end of stream while a line over the stream limit is discarded."""
+    transport.stream_reader.feed_data(b"x" * (LIMIT * 2))
+    transport.stream_reader.feed_eof()
+
+    with pytest.raises(TransportFailedError):
+        await transport.read()
+
+
+async def test_read_os_error_in_line_over_limit(
+    transport: MockStreamTransport,
+) -> None:
+    """Test an OS error while a line over the stream limit is discarded."""
+    transport.stream_reader.feed_data(b"x" * (LIMIT * 2))
+    read_task = asyncio.create_task(transport.read())
+    await asyncio.sleep(0)
+
+    transport.stream_reader.set_exception(OSError("Boom"))
+
+    with pytest.raises(TransportFailedError, match="Boom"):
+        await read_task

@@ -62,7 +62,11 @@ class TransportError(AIOMySensorsError):
 
 
 class TransportReadError(TransportError):
-    """The transport failed to read."""
+    """The transport failed to read one message.
+
+    The connection is still open and the caller can read again.
+    partial_bytes holds the bytes of a line that could not be decoded, if any.
+    """
 
     def __init__(self, error: Exception, partial_bytes: bytes | None = None) -> None:
         """Set up error."""
@@ -76,4 +80,8 @@ class TransportReadError(TransportError):
 
 
 class TransportFailedError(TransportError):
-    """The transport failed."""
+    """The transport failed.
+
+    The transport can't be used anymore.
+    The caller should disconnect and connect again.
+    """

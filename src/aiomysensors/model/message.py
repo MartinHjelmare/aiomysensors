@@ -34,7 +34,8 @@ class Message(DataClassDictMixin):
     @classmethod
     def from_string(cls, value: str, validation_schema: MessageSchema) -> Self:
         """Create a message from a string."""
-        items = value.rstrip().split(DELIMITER)
+        # Only remove the line end. The payload can have spaces and delimiters.
+        items = value.removesuffix("\n").removesuffix("\r").split(DELIMITER, 5)
         try:
             data = {
                 "node_id": items[0],
