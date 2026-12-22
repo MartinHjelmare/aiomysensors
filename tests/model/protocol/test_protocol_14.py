@@ -101,6 +101,89 @@ async def test_presentation_gateway_protocol_version(
     assert gateway.protocol is get_protocol(protocol_version)
 
 
+@pytest.mark.parametrize(
+    "payload",
+    ["abc", "", "2.x", "-1", pytest.param("2." + "9" * 5000, id="too many digits")],
+)
+@pytest.mark.parametrize(
+    ("command_type", "message_type", "writes"),
+    [
+        (0, 17, ["0;255;3;0;2;\n"]),  # gateway presentation
+        # An invalid version is not answered with a new version request.
+        (3, 2, []),  # internal version
+    ],
+)
+async def test_invalid_gateway_protocol_version(
+    command_type: int,
+    message_type: int,
+    writes: list[str],
+    payload: str,
+    message_schema: MessageSchema,
+    transport: MockTransport,
+) -> None:
+    """Test that an invalid gateway version is rejected and changes no state."""
+    gateway = Gateway(transport)
+    invalid_message = Message(0, 255, command_type, 0, message_type, payload)
+    transport.messages.append(invalid_message.to_string(message_schema))
+
+    with pytest.raises(InvalidMessageError, match=f"protocol version.*'{payload}'"):
+        await anext(gateway.listen())
+
+    assert gateway.protocol_version is None
+    assert gateway.protocol is get_protocol("1.4")
+    assert not gateway.nodes
+    assert transport.writes == writes
+    transport.writes.clear()
+
+    # The version is still missing, so the next other message requests it.
+    transport.messages.append("0;255;3;0;6;\n")
+
+    await anext(gateway.listen())
+
+    assert "0;255;3;0;2;\n" in transport.writes
+
+    valid_message = Message(0, 255, command_type, 0, message_type, "2.2")
+    transport.messages.append(valid_message.to_string(message_schema))
+
+    await anext(gateway.listen())
+
+    gateway_protocol_version: str | None = gateway.protocol_version
+    assert gateway_protocol_version == "2.2"
+    assert gateway.protocol is get_protocol("2.2")
+
+    # An invalid version does not replace a known version.
+    transport.messages.append(invalid_message.to_string(message_schema))
+
+    with pytest.raises(InvalidMessageError, match=f"protocol version.*'{payload}'"):
+        await anext(gateway.listen())
+
+    assert gateway.protocol_version == "2.2"
+    assert gateway.protocol is get_protocol("2.2")
+
+
+@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
+@pytest.mark.parametrize(
+    "command",
+    [
+        Message(7, 3, 1, 0, 0, "25.0"),  # Set message
+        Message(7, 3, 2, 0, 0),  # Req message
+    ],
+    indirect=True,
+)
+@pytest.mark.usefixtures("command")
+async def test_missing_child_ids(gateway: Gateway) -> None:
+    """Test that the missing child error holds the node id and the child id."""
+    gateway.nodes[7] = Node(node_id=7, node_type=17, protocol_version="2.0")
+
+    with pytest.raises(
+        MissingChildError, match="Child 3 on node 7 not found"
+    ) as exc_info:
+        await anext(gateway.listen())
+
+    assert exc_info.value.node_id == 7
+    assert exc_info.value.child_id == 3
+
+
 @pytest.mark.usefixtures("command", "node_before")
 @pytest.mark.parametrize("message_schema", ["1.4", "1.5"], indirect=True)
 @pytest.mark.parametrize(
@@ -417,6 +500,35 @@ async def test_internal_time(
             NODE_CHILD_SERIALIZED,  # node_before
             55,  # battery level
         ),  # battery level
+        (
+            Message(0, 255, 3, 0, 0, "50.5"),  # command
+            DefaultContext(),  # context
+            NODE_CHILD_SERIALIZED,  # node_before
+            50,  # battery level
+        ),  # battery level with decimals
+        (
+            Message(0, 255, 3, 0, 0, "250"),  # command
+            DefaultContext(),  # context
+            NODE_CHILD_SERIALIZED,  # node_before
+            100,  # battery level
+        ),  # battery level above the range
+        (
+            Message(0, 255, 3, 0, 0, "-3"),  # command
+            DefaultContext(),  # context
+            NODE_CHILD_SERIALIZED,  # node_before
+            0,  # battery level
+        ),  # battery level below the range
+        *(
+            (
+                Message(0, 255, 3, 0, 0, payload),  # command
+                pytest.raises(
+                    InvalidMessageError, match=f"battery level.*'{payload}'"
+                ),  # context
+                NODE_CHILD_SERIALIZED,  # node_before
+                100,  # battery level
+            )
+            for payload in ("abc", "", "nan", "inf")
+        ),  # invalid battery level
     ],
     indirect=["command", "node_before"],
 )

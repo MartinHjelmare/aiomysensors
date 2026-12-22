@@ -19,9 +19,10 @@ class MissingNodeError(AIOMySensorsError):
 class MissingChildError(AIOMySensorsError):
     """Represent a missing child exception."""
 
-    def __init__(self, child_id: int) -> None:
+    def __init__(self, node_id: int, child_id: int) -> None:
         """Set up error."""
-        super().__init__(f"Child {child_id} not found.")
+        super().__init__(f"Child {child_id} on node {node_id} not found.")
+        self.node_id = node_id
         self.child_id = child_id
 
 
