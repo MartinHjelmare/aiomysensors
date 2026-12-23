@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.26.0 (2026-12-23)
+
+### Features
+
+- Turn on TCP keepalive in the TCP transport
+  ([#608](https://github.com/MartinHjelmare/aiomysensors/pull/608),
+  [`4f0160b`](https://github.com/MartinHjelmare/aiomysensors/commit/4f0160bd9fa1b3064198e85cc86004d19e5da9fe))
+
+
 ## v0.25.0 (2026-12-23)
 
 ### Refactoring
