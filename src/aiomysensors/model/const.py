@@ -275,6 +275,9 @@ class Stream(IntEnum):
     ST_FIRMWARE_RESPONSE = 3  # Response FW block
     ST_SOUND = 4  # Sound
     ST_IMAGE = 5  # Image
+    # The last type in version 2.2 is above.
+    ST_FIRMWARE_CONFIRM = 6  # Mark running FW as valid
+    ST_FIRMWARE_RESPONSE_RLE = 7  # Response FW block, run length encoded
 
 
 NODE_ID_REQUEST_TYPES = frozenset({Internal.I_ID_REQUEST, Internal.I_ID_RESPONSE})

@@ -14,6 +14,7 @@ from .spec import (
     PROTOCOL_20,
     PROTOCOL_21,
     PROTOCOL_22,
+    PROTOCOL_23,
     ProtocolSpec,
 )
 
@@ -26,7 +27,14 @@ __all__ = [
 
 PROTOCOL_VERSIONS = {
     protocol.version: protocol
-    for protocol in (PROTOCOL_14, PROTOCOL_15, PROTOCOL_20, PROTOCOL_21, PROTOCOL_22)
+    for protocol in (
+        PROTOCOL_14,
+        PROTOCOL_15,
+        PROTOCOL_20,
+        PROTOCOL_21,
+        PROTOCOL_22,
+        PROTOCOL_23,
+    )
 }
 
 

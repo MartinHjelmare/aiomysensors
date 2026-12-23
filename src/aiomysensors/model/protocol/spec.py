@@ -291,3 +291,9 @@ PROTOCOL_22 = replace(
     incoming_message_handler=protocol_22.IncomingMessageHandler,
     internal_types=_types_up_to(Internal.I_POST_SLEEP_NOTIFICATION),
 )
+
+PROTOCOL_23 = replace(
+    PROTOCOL_22,
+    version="2.3",
+    stream_types=_types_up_to(Stream.ST_FIRMWARE_RESPONSE_RLE),
+)
