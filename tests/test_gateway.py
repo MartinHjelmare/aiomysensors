@@ -15,7 +15,7 @@ from aiomysensors.exceptions import (
     TransportReadError,
 )
 from aiomysensors.gateway import Config, Gateway
-from aiomysensors.model.const import Presentation, SetReq
+from aiomysensors.model.const import Command, Presentation, SetReq, Stream
 from aiomysensors.model.message import Message, MessageSchema
 from aiomysensors.model.node import Node
 from aiomysensors.model.protocol import PROTOCOL_VERSIONS
@@ -26,6 +26,7 @@ WAKE_UP_MESSAGES = [
     ("2.0", "0;255;3;0;22;1\n"),
     ("2.1", "0;255;3;0;22;1\n"),
     ("2.2", "0;255;3;0;32;500\n"),
+    ("2.3", "0;255;3;0;32;500\n"),
 ]
 
 
@@ -226,6 +227,26 @@ async def test_send_not_set_message(
     await gateway.send(message_to_send)
 
     assert transport.writes == [write]
+
+
+@pytest.mark.usefixtures("node")
+@pytest.mark.parametrize("message_schema", ["2.3"], indirect=True)
+@pytest.mark.parametrize(
+    "message_type", [Stream.ST_FIRMWARE_CONFIRM, Stream.ST_FIRMWARE_RESPONSE_RLE]
+)
+async def test_firmware_stream_messages(
+    gateway: Gateway, message_type: int, transport: MockTransport
+) -> None:
+    """Test listen and send of the stream messages that are new in version 2.3."""
+    message = Message(0, 255, Command.stream, 0, message_type, "0A0B")
+    line = f"0;255;4;0;{int(message_type)};0A0B\n"
+    transport.messages.append(line)
+
+    assert await anext(gateway.listen()) == message
+
+    await gateway.send(message)
+
+    assert transport.writes == [line]
 
 
 async def test_send_missing_node(gateway: Gateway, transport: MockTransport) -> None:

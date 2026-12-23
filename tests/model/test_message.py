@@ -88,7 +88,7 @@ def test_load(message_schema: MessageSchema) -> None:
     assert msg.payload == "57"
 
 
-@pytest.mark.parametrize("message_schema", ["2.0", "2.1", "2.2"], indirect=True)
+@pytest.mark.parametrize("message_schema", ["2.0", "2.1", "2.2", "2.3"], indirect=True)
 @pytest.mark.parametrize(
     ("line", "payload"),
     [
@@ -182,26 +182,31 @@ def test_load_bad_message(message_schema: MessageSchema) -> None:
         ("2.0", 1, Command.presentation, Presentation.S_WATER_QUALITY),
         ("2.1", 1, Command.presentation, Presentation.S_WATER_QUALITY),
         ("2.2", 1, Command.presentation, Presentation.S_WATER_QUALITY),
+        ("2.3", 1, Command.presentation, Presentation.S_WATER_QUALITY),
         ("1.4", 1, Command.set, SetReq.V_CURRENT),
         ("1.5", 1, Command.set, SetReq.V_HVAC_FLOW_MODE),
         ("2.0", 1, Command.set, SetReq.V_POWER_FACTOR),
         ("2.1", 1, Command.set, SetReq.V_POWER_FACTOR),
         ("2.2", 1, Command.set, SetReq.V_POWER_FACTOR),
+        ("2.3", 1, Command.set, SetReq.V_POWER_FACTOR),
         ("1.4", 1, Command.req, SetReq.V_CURRENT),
         ("1.5", 1, Command.req, SetReq.V_HVAC_FLOW_MODE),
         ("2.0", 1, Command.req, SetReq.V_POWER_FACTOR),
         ("2.1", 1, Command.req, SetReq.V_POWER_FACTOR),
         ("2.2", 1, Command.req, SetReq.V_POWER_FACTOR),
+        ("2.3", 1, Command.req, SetReq.V_POWER_FACTOR),
         ("1.4", 255, Command.internal, Internal.I_GATEWAY_READY),
         ("1.5", 255, Command.internal, Internal.I_NONCE_RESPONSE),
         ("2.0", 255, Command.internal, Internal.I_DEBUG),
         ("2.1", 255, Command.internal, Internal.I_DEBUG),
         ("2.2", 255, Command.internal, Internal.I_POST_SLEEP_NOTIFICATION),
+        ("2.3", 255, Command.internal, Internal.I_POST_SLEEP_NOTIFICATION),
         ("1.4", 255, Command.stream, Stream.ST_IMAGE),
         ("1.5", 255, Command.stream, Stream.ST_IMAGE),
         ("2.0", 255, Command.stream, Stream.ST_IMAGE),
         ("2.1", 255, Command.stream, Stream.ST_IMAGE),
         ("2.2", 255, Command.stream, Stream.ST_IMAGE),
+        ("2.3", 255, Command.stream, Stream.ST_FIRMWARE_RESPONSE_RLE),
     ],
     indirect=["message_schema"],
 )
