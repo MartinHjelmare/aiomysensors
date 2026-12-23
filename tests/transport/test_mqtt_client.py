@@ -596,6 +596,30 @@ async def test_payload_is_kept(mqtt: AsyncMock, payload: str) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("received", "payload"),
+    [
+        (b"25.0\n", "25.0"),
+        (b"25.0\r\n", "25.0"),
+        (b"25.0 \n\n", "25.0 "),
+        (b"\n", ""),
+        (b"a\nb\n", "a\nb"),
+    ],
+)
+async def test_read_strips_line_end(
+    mqtt: AsyncMock, received: bytes, payload: str
+) -> None:
+    """Test that only line ends at the end of a received payload are removed."""
+    mock_messages(mqtt.return_value, create_message(received))
+    transport = MQTTClient(HOST, PORT, IN_PREFIX, OUT_PREFIX)
+
+    await transport.connect()
+    message = await transport.read()
+    await transport.disconnect()
+
+    assert message == Message(0, 255, 3, 0, 11, payload)
+
+
 @pytest.mark.parametrize("topic", [f"{IN_PREFIX}/0/x/3/0/11", "0/255/3"])
 async def test_read_not_a_message(mqtt: AsyncMock, topic: str) -> None:
     """Test that a topic that is not a message does not stop the transport."""

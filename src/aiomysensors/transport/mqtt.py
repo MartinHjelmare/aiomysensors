@@ -105,7 +105,8 @@ class MQTTTransport(Transport):
         Call this method when a message is received from the MQTT broker.
         """
         # The prefix can have topic dividers too.
-        fields = [*topic.split("/")[-5:], payload]
+        # Some publishers, for example scripts, add a line end to the payload.
+        fields = [*topic.split("/")[-5:], payload.rstrip("\r\n")]
         try:
             message = Message.from_fields(fields)
         except InvalidMessageError as err:
