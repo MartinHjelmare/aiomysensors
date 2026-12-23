@@ -32,7 +32,9 @@ class Gateway:
         if self.config.persistence_file:
             self.persistence = Persistence(self.nodes, self.config.persistence_file)
         self.transport = transport
-        protocol = self._protocol = get_protocol(DEFAULT_PROTOCOL_VERSION)
+        protocol = self._protocol = get_protocol(
+            self.config.protocol_version or DEFAULT_PROTOCOL_VERSION
+        )
         message_buffer = self._message_buffer = MessageBuffer()
         message_schema = self._message_schema = MessageSchema(protocol)
         self._incoming_message_handler = protocol.IncomingMessageHandler(
@@ -47,7 +49,7 @@ class Gateway:
 
     @property
     def protocol_version(self) -> str | None:
-        """Return the protocol version."""
+        """Return the version that the gateway reported, or None before that."""
         return self._protocol_version
 
     @protocol_version.setter
@@ -106,6 +108,13 @@ class Gateway:
         if self.persistence:
             await self.persistence.load()
         await self.transport.connect()
+        try:
+            # The version can change while the gateway is disconnected.
+            await self._incoming_message_handler.request_protocol_version()
+        except BaseException:
+            # The exit method is not called when the enter method fails.
+            await self.transport.disconnect()
+            raise
         if self.persistence:
             await self.persistence.start()
         return self
@@ -126,21 +135,25 @@ class Gateway:
 
 @dataclass
 class Config:
-    """Represent the gateway config."""
+    """Represent the gateway config.
+
+    protocol_version is used until the gateway reports its own version.
+    """
 
     metric: bool = True
     persistence_file: str | None = None
+    protocol_version: str | None = None
 
 
 @dataclass
 class MessageBuffer:
     """Represent a message buffer.
 
-    presentation_requests holds the ids of the nodes that were asked to present.
+    presentation_requests holds the time of the last presentation request to a node.
     sleep_messages holds the messages that wait for a sleeping node to wake up.
     """
 
-    presentation_requests: set[int] = field(default_factory=set)
+    presentation_requests: dict[int, float] = field(default_factory=dict)
     sleep_messages: dict[tuple[int, int, int, int], Message] = field(
         default_factory=dict
     )

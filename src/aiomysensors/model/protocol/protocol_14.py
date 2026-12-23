@@ -8,8 +8,6 @@ from enum import IntEnum
 import time
 from typing import Any
 
-from awesomeversion import AwesomeVersionException
-
 from aiomysensors.exceptions import (
     InvalidMessageError,
     MissingChildError,
@@ -59,12 +57,7 @@ def handle_missing_protocol_version[IncomingMessageHandlerT: IncomingMessageHand
                     Internal.I_VERSION,
                 )
             ):
-                version_message = Message(
-                    child_id=SYSTEM_CHILD_ID,
-                    command=Command.internal,
-                    message_type=Internal.I_VERSION,
-                )
-                await self._write(version_message)
+                await self.request_protocol_version()
 
         return message
 
@@ -73,6 +66,15 @@ def handle_missing_protocol_version[IncomingMessageHandlerT: IncomingMessageHand
 
 class IncomingMessageHandler(IncomingMessageHandlerBase):
     """Represent a handler for incoming messages."""
+
+    async def request_protocol_version(self) -> None:
+        """Request the protocol version from the gateway."""
+        version_message = Message(
+            child_id=SYSTEM_CHILD_ID,
+            command=Command.internal,
+            message_type=Internal.I_VERSION,
+        )
+        await self._write(version_message)
 
     async def _handle_message(
         self,
@@ -227,8 +229,7 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
         """Process an internal version message."""
         try:
             self._gateway.protocol_version = message.payload
-        except (AwesomeVersionException, ValueError) as err:
-            # A version number with too many digits raises ValueError.
+        except ValueError as err:
             raise InvalidMessageError(
                 f"Invalid protocol version, got {message.payload!r}."
             ) from err
