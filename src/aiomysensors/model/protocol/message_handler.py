@@ -53,6 +53,10 @@ class IncomingMessageHandlerBase(MessageHandlerBase):
     """Represent a handler for incoming messages."""
 
     @abstractmethod
+    async def request_protocol_version(self) -> None:
+        """Request the protocol version from the gateway."""
+
+    @abstractmethod
     async def handle_presentation(
         self,
         message: Message,

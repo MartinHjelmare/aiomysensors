@@ -3,6 +3,7 @@
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DefaultContext
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -22,6 +23,42 @@ from tests.common import (
 PROTOCOL_VERSIONS_2x = list(PROTOCOL_VERSIONS)
 PROTOCOL_VERSIONS_2x.remove("1.4")
 PROTOCOL_VERSIONS_2x.remove("1.5")
+
+
+@pytest.mark.parametrize("message_schema", PROTOCOL_VERSIONS_2x, indirect=True)
+async def test_repeat_presentation_request(
+    gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that a presentation request is repeated after an interval."""
+    set_command = "1;0;1;0;0;25.0\n"
+    request = "1;255;3;0;19;\n"
+
+    with patch("aiomysensors.model.protocol.protocol_20.time") as mock_time:
+        for now, writes in (
+            (0.0, [request]),
+            (59.9, [request]),
+            (60.0, [request] * 2),
+            (119.9, [request] * 2),
+            (120.0, [request] * 3),
+        ):
+            mock_time.monotonic.return_value = now
+            transport.messages.append(set_command)
+            with LogsMessageError(MissingNodeError):
+                await anext(gateway.listen())
+
+            assert transport.writes == writes
+
+        # The interval also applies when the node presents itself but not the child.
+        transport.messages.append("1;255;0;0;17;2.0\n")
+        await anext(gateway.listen())
+
+        for now, writes in ((179.9, [request] * 3), (180.0, [request] * 4)):
+            mock_time.monotonic.return_value = now
+            transport.messages.append(set_command)
+            with LogsMessageError(MissingChildError):
+                await anext(gateway.listen())
+
+            assert transport.writes == writes
 
 
 @pytest.mark.usefixtures("command", "node_before")
@@ -315,7 +352,7 @@ async def test_heartbeat_response(
             None,  # node_before
             ["1;255;3;0;19;\n"],  # writes
             [],  # second writes
-            ["1;255;3;0;19;\n"],  # third writes
+            [],  # third writes
             [],  # fourth writes
         ),  # missing node
     ],

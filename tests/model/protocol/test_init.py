@@ -1,19 +1,41 @@
 """Test the protocol package."""
 
-from aiomysensors.model.const import DEFAULT_PROTOCOL_VERSION
+import pytest
+
 from aiomysensors.model.protocol import get_protocol
 
 
-def test_get_protocol() -> None:
+@pytest.mark.parametrize(
+    ("protocol_version", "expected_version"),
+    [
+        ("0.0", "1.4"),
+        ("1.4", "1.4"),
+        ("1.4.0", "1.4"),
+        ("1.5", "1.5"),
+        ("1.5.0", "1.5"),
+        ("1.5.4", "1.5"),
+        ("1.10", "1.5"),
+        ("2.0", "2.0"),
+        ("2.0.0", "2.0"),
+        ("2.1.0", "2.1"),
+        ("2.2", "2.2"),
+        ("2.2.0", "2.2"),
+        ("2.2.0-beta", "2.2"),
+        ("2.3.2", "2.2"),
+        ("2.4", "2.2"),
+        ("3.0", "2.2"),
+        ("9999999999999.0", "2.2"),
+    ],
+)
+def test_get_protocol(protocol_version: str, expected_version: str) -> None:
     """Test get protocol."""
-    protocol = get_protocol("0.0")
+    protocol = get_protocol(protocol_version)
 
-    assert protocol.VERSION == DEFAULT_PROTOCOL_VERSION
+    assert expected_version == protocol.VERSION
 
-    protocol = get_protocol("2.2")
 
-    assert protocol.VERSION == "2.2"
-
-    protocol = get_protocol("9999999999999.0")
-
-    assert protocol.VERSION == "2.2"
+@pytest.mark.parametrize("protocol_version", ["", "2", "2.2-beta", "abc", "2.x"])
+def test_get_protocol_invalid_version(protocol_version: str) -> None:
+    """Test get protocol with an invalid version."""
+    with pytest.raises(ValueError, match="Invalid protocol version"):
+        get_protocol(protocol_version)
