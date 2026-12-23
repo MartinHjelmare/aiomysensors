@@ -11,10 +11,15 @@ import uuid
 from aiomqtt import Client as AsyncioClient
 from aiomqtt import MqttError
 
-from aiomysensors.exceptions import TransportError, TransportFailedError
+from aiomysensors.exceptions import (
+    TransportError,
+    TransportFailedError,
+    TransportReadError,
+)
 
 from .mqtt import MQTTTransport
 
+FAILED_CONNECT_CLOSE_TIMEOUT = 1
 PAHO_MQTT_LOGGER = logging.getLogger("paho.mqtt.client")
 
 
@@ -33,17 +38,17 @@ class MQTTClient(MQTTTransport):
         self._host = host
         self._port = port
         self._client: AsyncioClient | None = None
-        self._incoming_task: asyncio.Task | None = None
+        self._incoming_task: asyncio.Task[None] | None = None
 
     async def _connect(self) -> None:
         """Connect to the broker.
 
         Raise TransportError if the connection failed.
         """
-        if self._client is not None or self._incoming_task is not None:
+        if self._client is not None:
             raise RuntimeError("Client needs to disconnect before connecting again.")
 
-        self._client = AsyncioClient(
+        client = AsyncioClient(
             self._host,
             self._port,
             identifier=f"aiomysensors-{uuid.uuid4().int}",
@@ -51,24 +56,38 @@ class MQTTClient(MQTTTransport):
             clean_session=True,
         )
         try:
-            await self._client.__aenter__()
+            await client.__aenter__()
         except MqttError as err:
-            raise TransportError from err
+            # The connection can still be open, if the broker did not answer.
+            # The client then gets no disconnect confirmation, so don't wait long.
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(FAILED_CONNECT_CLOSE_TIMEOUT):
+                    await self._close_client(client)
+            raise TransportError(f"Failed to connect to broker: {err}") from err
 
-        self._incoming_task = asyncio.create_task(self._handle_incoming())
+        self._client = client
+        self._incoming_task = asyncio.create_task(self._handle_incoming(client))
 
     async def _disconnect(self) -> None:
         """Disconnect from the broker."""
-        if not self._client or not self._incoming_task:
-            raise RuntimeError("Client needs to connect before disconnecting.")
+        if self._client is None or self._incoming_task is None:
+            return
 
-        self._incoming_task.cancel()
-        await self._incoming_task
-        self._incoming_task = None
+        client, self._client = self._client, None
+        incoming_task, self._incoming_task = self._incoming_task, None
+        incoming_task.cancel()
+        try:
+            # Unlike awaiting the task, wait does not raise the task's CancelledError,
+            # but a cancellation of the caller is still raised.
+            await asyncio.wait([incoming_task])
+        finally:
+            await self._close_client(client)
+
+    @staticmethod
+    async def _close_client(client: AsyncioClient) -> None:
+        """Close the client."""
         with contextlib.suppress(MqttError):
-            await self._client.__aexit__(None, None, None)
-
-        self._client = None
+            await client.__aexit__(None, None, None)
 
     async def _publish(self, topic: str, payload: str, qos: int) -> None:
         """Publish to topic.
@@ -76,7 +95,7 @@ class MQTTClient(MQTTTransport):
         Raise TransportError if the publish failed.
         """
         if not self._client:
-            raise RuntimeError("Client needs to connect before publishing.")
+            raise TransportError("Not connected to MQTT broker.")
 
         params: dict = {"qos": qos, "retain": False, "timeout": 10}
         if payload:
@@ -100,14 +119,21 @@ class MQTTClient(MQTTTransport):
         except MqttError as err:
             raise TransportError from err
 
-    async def _handle_incoming(self) -> None:
+    async def _handle_incoming(self, client: AsyncioClient) -> None:
         """Handle incoming messages."""
-        if not self._client:
-            raise RuntimeError("Client not connected.")
         try:
-            async for message in self._client.messages:
-                self._receive(message.topic.value, message.payload.decode())
+            async for message in client.messages:
+                try:
+                    payload = message.payload.decode()
+                except UnicodeDecodeError as err:
+                    self._receive_error(TransportReadError(err, message.payload))
+                    continue
+                self._receive(message.topic.value, payload)
         except MqttError as err:
             self._receive_error(
                 TransportFailedError(f"Failed to receive message: {err}"),
+            )
+        else:
+            self._receive_error(
+                TransportFailedError("The broker connection stopped sending messages."),
             )
