@@ -8,6 +8,13 @@ import logging
 from types import TracebackType
 from typing import Self
 
+from .exceptions import (
+    InvalidMessageError,
+    MissingChildError,
+    MissingNodeError,
+    TooManyNodesError,
+    TransportReadError,
+)
 from .model.message import Message, MessageSchema
 from .model.node import Node
 from .model.protocol import (
@@ -39,6 +46,7 @@ class Gateway:
             self, message_buffer, message_schema
         )
         self._protocol_version: str | None = None
+        self._persistence_loaded = False
 
     @property
     def protocol(self) -> ProtocolType:
@@ -63,16 +71,35 @@ class Gateway:
         )
 
     async def listen(self) -> AsyncGenerator[Message]:
-        """Listen and yield a message."""
+        """Listen and yield a message.
+
+        An error in one message is logged, and the next message is read.
+        Listen only ends when the transport fails.
+        """
         while True:
-            decoded_message = await self.transport.read()
-            message = Message.from_string(decoded_message, self._message_schema)
-            message_handler = self._incoming_message_handler.get_message_handler(
-                self.protocol, message
-            )
-            message = await message_handler(message)
+            try:
+                message = await self._receive()
+            except (MissingNodeError, MissingChildError) as err:
+                LOGGER.debug("%s", err)
+                continue
+            except (
+                InvalidMessageError,
+                TooManyNodesError,
+                TransportReadError,
+            ) as err:
+                LOGGER.warning("%s", err)
+                continue
 
             yield message
+
+    async def _receive(self) -> Message:
+        """Read and handle one message."""
+        decoded_message = await self.transport.read()
+        message = Message.from_string(decoded_message, self._message_schema)
+        message_handler = self._incoming_message_handler.get_message_handler(
+            self.protocol, message
+        )
+        return await message_handler(message)
 
     async def send(self, message: Message) -> None:
         """Send a message.
@@ -102,9 +129,16 @@ class Gateway:
         await self.transport.write(decoded_message)
 
     async def __aenter__(self) -> Self:
-        """Connect to the transport."""
-        if self.persistence:
+        """Connect to the transport.
+
+        The persistence file is only loaded the first time, so the nodes are kept
+        when the gateway connects again.
+        """
+        if self.persistence and not self._persistence_loaded:
             await self.persistence.load()
+            self._persistence_loaded = True
+        # A node that was asked to present on the old connection is asked again.
+        self._message_buffer.presentation_requests.clear()
         await self.transport.connect()
         if self.persistence:
             await self.persistence.start()

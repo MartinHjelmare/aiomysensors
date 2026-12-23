@@ -4,12 +4,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 import logging
 
-from aiomysensors.exceptions import (
-    AIOMySensorsError,
-    InvalidMessageError,
-    MissingChildError,
-    MissingNodeError,
-)
+from aiomysensors.exceptions import AIOMySensorsError
 from aiomysensors.gateway import Gateway
 
 LOGGER = logging.getLogger("aiomysensors")
@@ -33,18 +28,10 @@ async def start_gateway(gateway_factory: GatewayFactory) -> None:
     gateway = await gateway_factory()
 
     async with gateway:
-        while True:
-            try:
-                await handle_gateway(gateway)
-            except MissingNodeError as err:
-                LOGGER.debug("Missing node: %s", err.node_id)
-            except MissingChildError as err:
-                LOGGER.debug("Missing child: %s on node: %s", err.child_id, err.node_id)
-            except InvalidMessageError as err:
-                LOGGER.warning("Invalid message: %s", err)
-            except AIOMySensorsError:
-                LOGGER.exception("Error")
-                break
+        try:
+            await handle_gateway(gateway)
+        except AIOMySensorsError:
+            LOGGER.exception("Error")
 
 
 async def handle_gateway(gateway: Gateway) -> None:

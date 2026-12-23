@@ -16,6 +16,7 @@ from tests.common import (
     NODE_CHILD_SERIALIZED,
     NODE_SERIALIZED,
     MockTransport,
+    logs_message_error,
 )
 
 PROTOCOL_VERSIONS_2x = list(PROTOCOL_VERSIONS)
@@ -46,7 +47,7 @@ PROTOCOL_VERSIONS_2x.remove("1.5")
         ),  # Set message, with node reboot true
         (
             Message(0, 0, 1, 0, 0, "25.0"),  # command
-            pytest.raises(MissingNodeError),  # context
+            logs_message_error(MissingNodeError),  # context
             None,  # node_before
             None,  # values_after
             ["0;255;3;0;19;\n"],  # writes
@@ -54,7 +55,7 @@ PROTOCOL_VERSIONS_2x.remove("1.5")
         ),  # Missing node
         (
             Message(0, 0, 1, 0, 0, "25.0"),  # command
-            pytest.raises(MissingChildError),  # context
+            logs_message_error(MissingChildError),  # context
             NODE_SERIALIZED,  # node_before
             None,  # values_after
             ["0;255;3;0;19;\n"],  # writes
@@ -107,14 +108,14 @@ async def test_set(
         ),  # Req message, with missing child value
         (
             Message(0, 0, 2, 0, 0),  # command
-            pytest.raises(MissingNodeError),  # context
+            logs_message_error(MissingNodeError),  # context
             None,  # node_before
             None,  # values_after
             ["0;255;3;0;19;\n"],  # writes
         ),  # Missing node
         (
             Message(0, 0, 2, 0, 0),  # command
-            pytest.raises(MissingChildError),  # context
+            logs_message_error(MissingChildError),  # context
             NODE_SERIALIZED,  # node_before
             None,  # values_after
             ["0;255;3;0;19;\n"],  # writes
@@ -178,7 +179,7 @@ async def test_gateway_ready(
         ),  # gateway ready message
         (
             Message(0, 255, 3, 0, 21, "0"),  # command
-            pytest.raises(MissingNodeError),  # context
+            logs_message_error(MissingNodeError),  # context
             None,  # node_before
             ["0;255;3;0;19;\n"],  # writes
         ),  # gateway ready message
@@ -222,7 +223,7 @@ async def test_discover_response(
         ),  # heartbeat
         (
             Message(0, 255, 3, 0, 22, "1"),  # command
-            pytest.raises(MissingNodeError),  # context
+            logs_message_error(MissingNodeError),  # context
             None,  # node_before
             [Message(0, 0, 1, 0, 0, "25.0")],  # to_send
             ["0;255;3;0;19;\n", "0;0;1;0;0;25.0\n"],  # writes
@@ -335,7 +336,7 @@ async def test_missing_node(
     assert not gateway.nodes
 
     # Receive command for a missing node.
-    with pytest.raises(MissingNodeError):
+    with logs_message_error(MissingNodeError):
         await anext(gateway.listen())
 
     # Check transport messages after first command.
@@ -345,7 +346,7 @@ async def test_missing_node(
     # Receive command again.
     transport.messages.append(command)
 
-    with pytest.raises(MissingNodeError):
+    with logs_message_error(MissingNodeError):
         await anext(gateway.listen())
 
     # Check transport messages after second command.
@@ -367,7 +368,7 @@ async def test_missing_node(
     # Receive command again.
     transport.messages.append(command)
 
-    with pytest.raises(MissingChildError):
+    with logs_message_error(MissingChildError):
         msg = await anext(gateway.listen())
 
     # Check transport messages after third command.

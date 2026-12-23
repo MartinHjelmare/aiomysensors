@@ -4,9 +4,13 @@ import asyncio
 from collections.abc import Callable
 from copy import deepcopy
 import json
+import logging
 from pathlib import Path
+import re
+from types import TracebackType
 from typing import Any
 
+from aiomysensors.exceptions import AIOMySensorsError, TransportFailedError
 from aiomysensors.transport import Transport
 
 NODE_SERIALIZED = {
@@ -59,7 +63,12 @@ class MockTransport(Transport):
         """Disconnect the transport."""
 
     async def read(self) -> str:
-        """Return the received message."""
+        """Return the received message.
+
+        Raise TransportFailedError when there is no message left, as a lost connection.
+        """
+        if not self.messages:
+            raise TransportFailedError("No message left.")
         return self.messages.pop(0)
 
     async def write(self, decoded_message: str) -> None:
@@ -84,3 +93,64 @@ async def wait_for_saved_ids(path: Path, node_ids: set[str]) -> None:
     async with asyncio.timeout(5):
         while await read_saved_ids(path) != node_ids:
             pass
+
+
+class _ErrorHandler(logging.Handler):
+    """Collect the errors that are logged."""
+
+    def __init__(self) -> None:
+        """Set up the handler."""
+        super().__init__(logging.DEBUG)
+        self.errors: list[AIOMySensorsError] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Collect the error of a record."""
+        if isinstance(record.args, tuple) and record.args:
+            error = record.args[0]
+            if isinstance(error, AIOMySensorsError):
+                self.errors.append(error)
+
+
+class logs_message_error:  # noqa: N801
+    """Expect that listen logs one message error and reads on.
+
+    Listen ends when the mock transport has no message left.
+    The context manager can be used more than one time, as in a parametrized test.
+    """
+
+    def __init__(
+        self, error_type: type[AIOMySensorsError], match: str | None = None
+    ) -> None:
+        """Set up the context manager."""
+        self._error_type = error_type
+        self._match = match
+        self._handler = _ErrorHandler()
+        self._level = logging.NOTSET
+
+    def __enter__(self) -> list[AIOMySensorsError]:
+        """Collect the errors that are logged."""
+        self._handler = _ErrorHandler()
+        logger = logging.getLogger("aiomysensors")
+        self._level = logger.level
+        logger.addHandler(self._handler)
+        logger.setLevel(logging.DEBUG)
+        return self._handler.errors
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool:
+        """Check the logged error and the end of listen."""
+        logger = logging.getLogger("aiomysensors")
+        logger.removeHandler(self._handler)
+        logger.setLevel(self._level)
+        assert isinstance(exc_value, TransportFailedError), exc_value
+        assert str(exc_value) == "No message left."
+        errors = self._handler.errors
+        assert len(errors) == 1, errors
+        assert isinstance(errors[0], self._error_type), errors[0]
+        if self._match is not None:
+            assert re.search(self._match, str(errors[0])), errors[0]
+        return True
