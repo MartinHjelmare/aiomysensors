@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .model.const import MAX_NODE_ID
+
 
 class AIOMySensorsError(Exception):
     """Represent a base exception for aiomysensors."""
@@ -31,7 +33,7 @@ class TooManyNodesError(AIOMySensorsError):
 
     def __init__(self) -> None:
         """Set up error."""
-        super().__init__("More than 255 nodes present in network.")
+        super().__init__(f"All {MAX_NODE_ID} node ids are in use.")
 
 
 class InvalidMessageError(AIOMySensorsError):
