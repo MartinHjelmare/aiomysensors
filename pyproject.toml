@@ -20,11 +20,11 @@ classifiers = [
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Topic :: Home Automation",
   "Topic :: Software Development :: Libraries",
 ]
 dependencies = [
-  "awesomeversion>=25,<26",
   "mashumaro>=3.15",
   "serialx>=1.6.0",
 ]
@@ -86,7 +86,7 @@ lint.pylint.max-positional-args = 7
 
 [tool.pyproject-fmt]
 keep_full_version = true
-max_supported_python = "3.14"
+max_supported_python = "3.15"
 
 [tool.ty]
 terminal.error-on-warning = true
@@ -99,6 +99,7 @@ addopts = [
   "--cov-report=term-missing",
   "--cov-report=xml",
 ]
+asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "auto"
 minversion = "9.0"
 pythonpath = [ "src" ]

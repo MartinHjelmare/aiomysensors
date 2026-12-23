@@ -13,6 +13,7 @@ from aiomysensors.exceptions import (
 )
 from aiomysensors.model.const import (
     DEFAULT_PROTOCOL_VERSION,
+    GATEWAY_NODE_ID,
     MAX_NODE_ID,
     SYSTEM_CHILD_ID,
     Command,
@@ -49,7 +50,7 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
                 node_type=message.message_type,
                 protocol_version=message.payload,
             )
-            if message.node_id == 0:
+            if message.node_id == GATEWAY_NODE_ID:
                 # Set the gateway protocol version.
                 # Do this first, to not add the node if the version is invalid.
                 await self.handle_i_version(message)
@@ -132,6 +133,9 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
 
     async def handle_i_version(self, message: Message) -> None:
         """Process an internal version message."""
+        if message.node_id != GATEWAY_NODE_ID:
+            return
+
         try:
             self._gateway.protocol_version = message.payload
         except ValueError as err:
@@ -141,10 +145,18 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
 
     async def handle_i_id_request(self, message: Message) -> None:
         """Process an internal id request message."""
-        next_id = max(self._gateway.nodes) + 1 if self._gateway.nodes else 1
+        nodes = self._gateway.nodes
+        # Use an id above the known ids if possible. A lower free id can belong
+        # to a node that was removed, or that has not sent a message yet.
+        next_id = max(nodes, default=GATEWAY_NODE_ID) + 1
 
         if next_id > MAX_NODE_ID:
-            raise TooManyNodesError
+            free_ids = (
+                node_id for node_id in range(1, MAX_NODE_ID + 1) if node_id not in nodes
+            )
+            next_id = next(free_ids, 0)
+            if not next_id:
+                raise TooManyNodesError
 
         # Use temporary default values for the node until node sends presentation.
         self._gateway.nodes[next_id] = Node(

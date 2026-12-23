@@ -31,7 +31,7 @@ async def test_connect_disconnect(tcp: AsyncMock) -> None:
     await transport.connect()
 
     assert tcp.call_count == 1
-    assert tcp.call_args == call(host="1.1.1.1", port=9999)
+    assert tcp.call_args == call(host="1.1.1.1", port=9999, happy_eyeballs_delay=0.25)
 
     await transport.disconnect()
 
@@ -49,6 +49,21 @@ async def test_connect_failure(tcp: AsyncMock) -> None:
         await transport.connect()
 
 
+async def test_connect_timeout(tcp: AsyncMock, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test that a TCP connect without an answer times out."""
+    monkeypatch.setattr("aiomysensors.transport.tcp.CONNECT_TIMEOUT", 0.01)
+
+    async def wait_forever(**_kwargs: object) -> None:
+        """Wait for an answer that never comes."""
+        await asyncio.Event().wait()
+
+    tcp.side_effect = wait_forever
+    transport = TCPTransport("1.1.1.1", 9999)
+
+    with pytest.raises(TransportError, match=r"1\.1\.1\.1:9999 timed out"):
+        await transport.connect()
+
+
 async def test_disconnect_failure(tcp: AsyncMock) -> None:
     """Test TCP transport disconnect failure."""
     _, mock_writer = tcp.return_value
@@ -60,7 +75,7 @@ async def test_disconnect_failure(tcp: AsyncMock) -> None:
     await transport.disconnect()
 
     assert tcp.call_count == 1
-    assert tcp.call_args == call(host="1.1.1.1", port=9999)
+    assert tcp.call_args == call(host="1.1.1.1", port=9999, happy_eyeballs_delay=0.25)
 
     assert mock_writer.close.call_count == 1
     assert mock_writer.wait_closed.call_count == 1
@@ -76,7 +91,7 @@ async def test_read_write(tcp: AsyncMock) -> None:
     await transport.connect()
 
     assert tcp.call_count == 1
-    assert tcp.call_args == call(host="1.1.1.1", port=9999)
+    assert tcp.call_args == call(host="1.1.1.1", port=9999, happy_eyeballs_delay=0.25)
 
     read = await transport.read()
     assert read == Message(payload="test")
@@ -99,7 +114,7 @@ async def test_read_failure(tcp: AsyncMock) -> None:
     await transport.connect()
 
     assert tcp.call_count == 1
-    assert tcp.call_args == call(host="1.1.1.1", port=9999)
+    assert tcp.call_args == call(host="1.1.1.1", port=9999, happy_eyeballs_delay=0.25)
 
     mock_reader.readuntil.side_effect = asyncio.IncompleteReadError(
         partial=b"partial_test",
@@ -130,7 +145,7 @@ async def test_write_failure(tcp: AsyncMock) -> None:
     await transport.connect()
 
     assert tcp.call_count == 1
-    assert tcp.call_args == call(host="1.1.1.1", port=9999)
+    assert tcp.call_args == call(host="1.1.1.1", port=9999, happy_eyeballs_delay=0.25)
 
     read = await transport.read()
 

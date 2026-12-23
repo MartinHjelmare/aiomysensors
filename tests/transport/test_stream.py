@@ -7,6 +7,7 @@ import pytest
 
 from aiomysensors.exceptions import (
     InvalidMessageError,
+    TransportError,
     TransportFailedError,
     TransportReadError,
 )
@@ -188,3 +189,29 @@ async def test_read_os_error_in_line_over_limit(
 
     with pytest.raises(TransportFailedError, match="Boom"):
         await read_task
+
+
+@pytest.mark.parametrize("error", [None, OSError("Boom")])
+async def test_not_connected_after_disconnect(
+    transport: MockStreamTransport, error: OSError | None
+) -> None:
+    """Test that read and write fail after disconnect, until the next connect."""
+    writer = transport.writer
+    assert isinstance(writer, AsyncMock)
+    writer.wait_closed.side_effect = error
+
+    await transport.disconnect()
+
+    with pytest.raises(TransportError, match="Not connected"):
+        await transport.read()
+    with pytest.raises(TransportError, match="Not connected"):
+        await transport.write(Message())
+
+    # Disconnect again does nothing.
+    await transport.disconnect()
+    assert writer.close.call_count == 1
+
+    await transport.connect()
+    transport.stream_reader.feed_data(b"1;2;1;0;47;57\n")
+
+    assert await transport.read() == Message(1, 2, 1, 0, 47, "57")

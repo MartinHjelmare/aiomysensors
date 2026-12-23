@@ -6,6 +6,7 @@ import logging
 
 from aiomysensors.exceptions import AIOMySensorsError
 from aiomysensors.gateway import Gateway
+from aiomysensors.model.const import Command, Internal
 
 LOGGER = logging.getLogger("aiomysensors")
 
@@ -36,6 +37,10 @@ async def start_gateway(gateway_factory: GatewayFactory) -> None:
 
 async def handle_gateway(gateway: Gateway) -> None:
     """Handle the gateway calls."""
-    async for msg in gateway.listen():  # pragma: no cover
-        level = logging.DEBUG if msg.message_type == 9 else logging.INFO
+    async for msg in gateway.listen():
+        is_log_message = (
+            msg.command == Command.internal
+            and msg.message_type == Internal.I_LOG_MESSAGE
+        )
+        level = logging.DEBUG if is_log_message else logging.INFO
         LOGGER.log(level, "Received: %s", msg)
