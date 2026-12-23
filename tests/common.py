@@ -105,13 +105,13 @@ class _ErrorHandler(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         """Collect the error of a record."""
-        if isinstance(record.args, tuple) and record.args:
-            error = record.args[0]
-            if isinstance(error, AIOMySensorsError):
-                self.errors.append(error)
+        if isinstance(record.args, tuple):
+            self.errors.extend(
+                arg for arg in record.args if isinstance(arg, AIOMySensorsError)
+            )
 
 
-class logs_message_error:  # noqa: N801
+class LogsMessageError:
     """Expect that listen logs one message error and reads on.
 
     Listen ends when the mock transport has no message left.

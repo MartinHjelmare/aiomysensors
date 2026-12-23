@@ -78,23 +78,24 @@ class Gateway:
         """
         while True:
             try:
-                message = await self._receive()
-            except (MissingNodeError, MissingChildError) as err:
-                LOGGER.debug("%s", err)
-                continue
-            except (
-                InvalidMessageError,
-                TooManyNodesError,
-                TransportReadError,
-            ) as err:
+                decoded_message = await self.transport.read()
+            except TransportReadError as err:
                 LOGGER.warning("%s", err)
+                continue
+
+            try:
+                message = await self._handle_message(decoded_message)
+            except (MissingNodeError, MissingChildError) as err:
+                LOGGER.debug("Skipped message %r: %s", decoded_message, err)
+                continue
+            except (InvalidMessageError, TooManyNodesError) as err:
+                LOGGER.warning("Skipped message %r: %s", decoded_message, err)
                 continue
 
             yield message
 
-    async def _receive(self) -> Message:
-        """Read and handle one message."""
-        decoded_message = await self.transport.read()
+    async def _handle_message(self, decoded_message: str) -> Message:
+        """Parse and handle a received message."""
         message = Message.from_string(decoded_message, self._message_schema)
         message_handler = self._incoming_message_handler.get_message_handler(
             self.protocol, message

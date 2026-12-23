@@ -24,8 +24,8 @@ from tests.common import (
     DEFAULT_NODE_CHILD_SERIALIZED,
     NODE_CHILD_SERIALIZED,
     NODE_SERIALIZED,
+    LogsMessageError,
     MockTransport,
-    logs_message_error,
 )
 
 CHILD_PRESENTATION = dict(NODE_SERIALIZED)
@@ -59,7 +59,7 @@ def mock_time_fixture() -> Generator[MagicMock]:
         ),  # Child presentation
         (
             Message(0, 1, 0, 0, 0, "child 1"),  # command
-            logs_message_error(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             None,  # node_after
         ),  # Child presentation, missing node
@@ -127,9 +127,7 @@ async def test_invalid_gateway_protocol_version(
     invalid_message = Message(0, 255, command_type, 0, message_type, payload)
     transport.messages.append(invalid_message.to_string(message_schema))
 
-    with logs_message_error(
-        InvalidMessageError, match=f"protocol version.*'{payload}'"
-    ):
+    with LogsMessageError(InvalidMessageError, match=f"protocol version.*'{payload}'"):
         await anext(gateway.listen())
 
     assert gateway.protocol_version is None
@@ -157,9 +155,7 @@ async def test_invalid_gateway_protocol_version(
     # An invalid version does not replace a known version.
     transport.messages.append(invalid_message.to_string(message_schema))
 
-    with logs_message_error(
-        InvalidMessageError, match=f"protocol version.*'{payload}'"
-    ):
+    with LogsMessageError(InvalidMessageError, match=f"protocol version.*'{payload}'"):
         await anext(gateway.listen())
 
     assert gateway.protocol_version == "2.2"
@@ -180,7 +176,7 @@ async def test_missing_child_ids(gateway: Gateway) -> None:
     """Test that the missing child error holds the node id and the child id."""
     gateway.nodes[7] = Node(node_id=7, node_type=17, protocol_version="2.0")
 
-    with logs_message_error(
+    with LogsMessageError(
         MissingChildError, match="Child 3 on node 7 not found"
     ) as errors:
         await anext(gateway.listen())
@@ -214,7 +210,7 @@ async def test_missing_child_ids(gateway: Gateway) -> None:
         ),  # Set message, with node reboot true
         (
             Message(0, 0, 1, 0, 0, "25.0"),  # command
-            logs_message_error(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             None,  # values_after
             [],  # writes
@@ -222,7 +218,7 @@ async def test_missing_child_ids(gateway: Gateway) -> None:
         ),  # Missing node
         (
             Message(0, 0, 1, 0, 0, "25.0"),  # command
-            logs_message_error(MissingChildError),  # context
+            LogsMessageError(MissingChildError),  # context
             NODE_SERIALIZED,  # node_before
             None,  # values_after
             [],  # writes
@@ -230,7 +226,7 @@ async def test_missing_child_ids(gateway: Gateway) -> None:
         ),  # Missing child
         (
             Message(0, 0, 1, 0, 1, "50.0"),  # command
-            logs_message_error(InvalidMessageError),  # context
+            LogsMessageError(InvalidMessageError),  # context
             NODE_CHILD_SERIALIZED,  # node_before
             {0: "20.0"},  # values_after
             [],  # writes
@@ -283,14 +279,14 @@ async def test_set(
         ),  # Req message, with missing child value
         (
             Message(0, 0, 2, 0, 0),  # command
-            logs_message_error(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             None,  # values_after
             [],  # writes
         ),  # Missing node
         (
             Message(0, 0, 2, 0, 0),  # command
-            logs_message_error(MissingChildError),  # context
+            LogsMessageError(MissingChildError),  # context
             NODE_SERIALIZED,  # node_before
             None,  # values_after
             [],  # writes
@@ -327,7 +323,7 @@ async def test_req(
         ),  # gateway version
         (
             "0;255;3;0;9999999;\n",  # command
-            logs_message_error(InvalidMessageError),  # context
+            LogsMessageError(InvalidMessageError),  # context
         ),  # Invalid message
         (
             Message(0, 255, 3, 0, 10, ""),  # command
@@ -349,12 +345,12 @@ async def test_internal(context: AbstractContextManager, gateway: Gateway) -> No
     [
         (
             Message(0, 255, 4, 0, 5),  # command
-            logs_message_error(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
         ),  # Missing node
         (
             "0;255;4;0;9999999\n",  # command
-            logs_message_error(InvalidMessageError),  # context
+            LogsMessageError(InvalidMessageError),  # context
             NODE_CHILD_SERIALIZED,  # node_before
         ),  # Invalid message
         (
@@ -402,7 +398,7 @@ async def test_internal_version(
         ),  # Valid id request message
         (
             Message(255, 255, 3, 0, 3),  # command
-            logs_message_error(TooManyNodesError),  # context
+            LogsMessageError(TooManyNodesError),  # context
             255,  # nodes_before
             [],  # writes
         ),  # Too many nodes
@@ -497,7 +493,7 @@ async def test_internal_time(
     [
         (
             Message(0, 255, 3, 0, 0, "55"),  # command
-            logs_message_error(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             100,  # battery level
         ),  # Missing node
@@ -528,7 +524,7 @@ async def test_internal_time(
         *(
             (
                 Message(0, 255, 3, 0, 0, payload),  # command
-                logs_message_error(
+                LogsMessageError(
                     InvalidMessageError, match=f"battery level.*'{payload}'"
                 ),  # context
                 NODE_CHILD_SERIALIZED,  # node_before
@@ -559,7 +555,7 @@ async def test_internal_battery_level(
     [
         (
             Message(0, 255, 3, 0, 11, "sketch name set ok"),  # command
-            logs_message_error(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             None,  # sketch_name
         ),  # Missing node
@@ -592,7 +588,7 @@ async def test_internal_sketch_name(
     [
         (
             Message(0, 255, 3, 0, 12, "1.2.3"),  # command
-            logs_message_error(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             None,  # sketch_version
         ),  # Missing node

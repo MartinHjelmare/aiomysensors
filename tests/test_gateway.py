@@ -9,10 +9,7 @@ import pytest
 
 from aiomysensors import persistence
 from aiomysensors.exceptions import (
-    AIOMySensorsError,
     InvalidMessageError,
-    MissingChildError,
-    MissingNodeError,
     TransportError,
     TransportFailedError,
     TransportReadError,
@@ -60,7 +57,7 @@ async def test_listen_message_errors(
     good_message = Message(0, 0, 1, 0, 0, "25.0")
     transport.messages.extend(
         [
-            "invalid\n",
+            "x;0;1;0;0;25.0\n",  # invalid node id
             "1;0;1;0;0;25.0\n",  # missing node
             "0;1;1;0;0;25.0\n",  # missing child
             good_message.to_string(message_schema),
@@ -84,17 +81,24 @@ async def test_listen_message_errors(
     assert message == good_message
     assert gateway.nodes[0].children[0].values[0] == "25.0"
     records = [
-        (record.levelno, record.args[0])
-        for record in caplog.records
-        if isinstance(record.args, tuple)
-        and record.args
-        and isinstance(record.args[0], AIOMySensorsError)
+        (level, text)
+        for name, level, text in caplog.record_tuples
+        if name == "aiomysensors"
     ]
-    assert [(level, type(error)) for level, error in records] == [
-        (logging.WARNING, TransportReadError),
-        (logging.WARNING, InvalidMessageError),
-        (logging.DEBUG, MissingNodeError),
-        (logging.DEBUG, MissingChildError),
+    assert records == [
+        (logging.WARNING, str(read_error)),
+        (
+            logging.WARNING,
+            "Skipped message 'x;0;1;0;0;25.0\\n': The node_id type must be an integer.",
+        ),
+        (
+            logging.DEBUG,
+            "Skipped message '1;0;1;0;0;25.0\\n': Node 1 not found.",
+        ),
+        (
+            logging.DEBUG,
+            "Skipped message '0;1;1;0;0;25.0\\n': Child 1 on node 0 not found.",
+        ),
     ]
 
 
@@ -112,7 +116,14 @@ async def test_listen_too_many_nodes(
         await anext(gateway.listen())
 
     assert caplog.record_tuples == [
-        ("aiomysensors", logging.WARNING, "More than 255 nodes present in network.")
+        (
+            "aiomysensors",
+            logging.WARNING,
+            (
+                "Skipped message '255;255;3;0;3;\\n': "
+                "More than 255 nodes present in network."
+            ),
+        )
     ]
 
 
