@@ -2,6 +2,9 @@
 
 import asyncio
 from collections.abc import Generator
+import errno
+import socket
+import sys
 from unittest.mock import AsyncMock, call, patch
 
 import pytest
@@ -142,3 +145,110 @@ async def test_write_failure(tcp: AsyncMock) -> None:
 
     assert mock_writer.close.call_count == 1
     assert mock_writer.wait_closed.call_count == 1
+
+
+async def test_keepalive() -> None:
+    """Test that TCP keepalive is on for a real connection."""
+    server_writers: list[asyncio.StreamWriter] = []
+
+    def handle_client(
+        _reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        server_writers.append(writer)
+
+    server = await asyncio.start_server(handle_client, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    transport = TCPTransport("127.0.0.1", port)
+
+    async with server:
+        await transport.connect()
+        assert transport.writer
+        sock = transport.writer.get_extra_info("socket")
+
+        assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) != 0
+        if sys.platform == "linux":
+            assert sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE) == 60
+            assert sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL) == 10
+            assert sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT) == 3
+            assert sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT) == 90000
+
+        await transport.disconnect()
+        for writer in server_writers:
+            writer.close()
+            await writer.wait_closed()
+
+
+async def test_keepalive_failure(
+    tcp: AsyncMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test that a failure to set keepalive is logged and the connection is kept."""
+    _, mock_writer = tcp.return_value
+    mock_writer.get_extra_info.return_value.setsockopt.side_effect = OSError("Boom")
+    transport = TCPTransport("1.1.1.1", 9999)
+
+    await transport.connect()
+
+    assert "Failed to turn on TCP keepalive: Boom" in caplog.text
+    assert transport.writer is mock_writer
+    assert mock_writer.close.call_count == 0
+
+
+async def test_keepalive_timeout(tcp: AsyncMock) -> None:
+    """Test that a keepalive timeout on read raises TransportFailedError."""
+    mock_reader, _ = tcp.return_value
+    mock_reader.readuntil.side_effect = TimeoutError(
+        errno.ETIMEDOUT, "Connection timed out"
+    )
+    transport = TCPTransport("1.1.1.1", 9999)
+    await transport.connect()
+
+    with pytest.raises(TransportFailedError, match="Connection timed out"):
+        await transport.read()
+
+
+@pytest.mark.parametrize(
+    ("missing_options", "extra_options", "expected_calls"),
+    [
+        (
+            ["TCP_KEEPIDLE", "TCP_USER_TIMEOUT"],
+            {"TCP_KEEPALIVE": 0x10},
+            [
+                call(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+                call(socket.IPPROTO_TCP, 0x10, 60),
+                call(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 10),
+                call(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3),
+            ],
+        ),
+        (
+            [
+                "TCP_KEEPIDLE",
+                "TCP_KEEPALIVE",
+                "TCP_KEEPINTVL",
+                "TCP_KEEPCNT",
+                "TCP_USER_TIMEOUT",
+            ],
+            {},
+            [call(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)],
+        ),
+    ],
+    ids=["macos", "no_timing_options"],
+)
+async def test_keepalive_platform_options(
+    tcp: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    missing_options: list[str],
+    extra_options: dict[str, int],
+    expected_calls: list,
+) -> None:
+    """Test that only the keepalive options of the platform are set."""
+    for name in missing_options:
+        monkeypatch.delattr(socket, name, raising=False)
+    for name, value in extra_options.items():
+        monkeypatch.setattr(socket, name, value, raising=False)
+    _, mock_writer = tcp.return_value
+    transport = TCPTransport("1.1.1.1", 9999)
+
+    await transport.connect()
+
+    setsockopt = mock_writer.get_extra_info.return_value.setsockopt
+    assert setsockopt.call_args_list == expected_calls

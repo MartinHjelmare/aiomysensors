@@ -78,6 +78,8 @@ if __name__ == "__main__":
 
 The library does not connect again by itself. To keep the gateway running, enter the gateway again after a `TransportError`. With a persistence file, the save on disconnect can also fail with a `PersistenceWriteError`, which then replaces the `TransportError`. The same gateway and transport can be used again, and `gateway.nodes` is kept.
 
+The TCP transport uses TCP keepalive. If a TCP gateway goes away without closing the connection, for example after a power loss, `listen` raises `TransportFailedError` after about 90 seconds.
+
 ```py
 import asyncio
 
