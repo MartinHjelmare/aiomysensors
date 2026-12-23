@@ -98,8 +98,6 @@ class IncomingMessageHandler(IncomingMessageHandler15):
         message: Message,
     ) -> Message:
         """Process a presentation message."""
-        if message.child_id == SYSTEM_CHILD_ID:
-            self._message_buffer.presentation_requests.pop(message.node_id, None)
         return await super().handle_presentation(message)
 
     @handle_missing_node_child

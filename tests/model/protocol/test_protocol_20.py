@@ -47,14 +47,17 @@ async def test_repeat_presentation_request(
 
             assert transport.writes == writes
 
-        # The node presents itself, so the next request does not wait.
+        # The interval also applies when the node presents itself but not the child.
         transport.messages.append("1;255;0;0;17;2.0\n")
         await anext(gateway.listen())
-        transport.messages.append(set_command)
-        with pytest.raises(MissingChildError):
-            await anext(gateway.listen())
 
-    assert transport.writes == [request] * 4
+        for now, writes in ((179.9, [request] * 3), (180.0, [request] * 4)):
+            mock_time.monotonic.return_value = now
+            transport.messages.append(set_command)
+            with pytest.raises(MissingChildError):
+                await anext(gateway.listen())
+
+            assert transport.writes == writes
 
 
 @pytest.mark.usefixtures("command", "node_before")
@@ -348,7 +351,7 @@ async def test_heartbeat_response(
             None,  # node_before
             ["1;255;3;0;19;\n"],  # writes
             [],  # second writes
-            ["1;255;3;0;19;\n"],  # third writes
+            [],  # third writes
             [],  # fourth writes
         ),  # missing node
     ],
