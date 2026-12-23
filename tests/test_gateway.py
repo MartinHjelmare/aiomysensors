@@ -249,6 +249,66 @@ async def test_listen_write_error(gateway: Gateway, transport: MockTransport) ->
     assert transport.messages == ["0;0;1;0;0;25.0\n"]
 
 
+async def test_listen_message_error_unset_protocol_version(
+    transport: MockTransport,
+) -> None:
+    """Test that the version is requested after a message error."""
+    gateway = Gateway(transport)
+    gateway.nodes[0] = Node(node_id=0, node_type=17, protocol_version="2.0")
+    transport.messages.append("0;255;3;0;0;abc\n")  # Invalid battery level
+
+    with LogsMessageError(InvalidMessageError):
+        await anext(gateway.listen())
+
+    assert transport.writes == ["0;255;3;0;2;\n"]
+
+
+async def test_listen_write_error_unset_protocol_version(
+    transport: MockTransport,
+) -> None:
+    """Test that a failed answer is not followed by a version request."""
+    gateway = Gateway(transport)
+    transport.messages.append("0;255;3;0;6;\n")
+
+    with (
+        patch.object(
+            transport, "write", side_effect=TransportFailedError("Boom")
+        ) as write,
+        pytest.raises(TransportFailedError, match="Boom"),
+    ):
+        await anext(gateway.listen())
+
+    # Only the config answer, no version request.
+    write.assert_awaited_once_with(Message(0, 255, 3, 0, 6, "M"))
+
+
+async def test_listen_cancel_unset_protocol_version(transport: MockTransport) -> None:
+    """Test that one cancel ends listen during a blocked answer."""
+    gateway = Gateway(transport)
+    transport.messages.append("0;255;3;0;6;\n")
+    write_started = asyncio.Event()
+
+    async def blocked_write(message: Message) -> None:
+        transport.writes.append(message_to_line(message))
+        write_started.set()
+        await asyncio.Event().wait()
+
+    with patch.object(transport, "write", side_effect=blocked_write):
+        task = asyncio.create_task(anext(gateway.listen()))
+        await write_started.wait()
+        task.cancel()
+        await asyncio.wait([task], timeout=1)
+        done = task.done()
+        # Clean up if the first cancel did not end listen.
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert done
+    # Only the config answer, no version request.
+    assert transport.writes == ["0;255;3;0;6;M\n"]
+
+
 @pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
 async def test_send(
     gateway: Gateway,

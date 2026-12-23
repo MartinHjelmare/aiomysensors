@@ -7,7 +7,12 @@ from collections.abc import Awaitable, Callable
 import logging
 from typing import TYPE_CHECKING
 
-from aiomysensors.exceptions import MissingChildError, MissingNodeError
+from aiomysensors.exceptions import (
+    AIOMySensorsError,
+    MissingChildError,
+    MissingNodeError,
+    TransportError,
+)
 from aiomysensors.model.const import SYSTEM_CHILD_ID, Command, Internal
 from aiomysensors.model.message import Message, MessageSchema
 
@@ -68,15 +73,28 @@ class IncomingMessageHandlerBase:
             raise
 
     async def _handle_command(self, message: Message) -> None:
-        """Process a message, and request the protocol version if it is not known."""
+        """Process a message, and request the protocol version if it is not known.
+
+        The version is also requested after a message error.
+        It is not requested after a transport error, a cancel or another
+        exception that ends listen, so that listen ends without a new write.
+        """
         try:
             await self._command_handlers[message.command](message)
-        finally:
-            if self._gateway.protocol_version is None and (
-                message.command != Command.internal
-                or message.message_type not in NO_VERSION_REQUEST_TYPES
-            ):
-                await self.request_protocol_version()
+        except TransportError:
+            raise
+        except AIOMySensorsError:
+            await self._request_unknown_protocol_version(message)
+            raise
+        await self._request_unknown_protocol_version(message)
+
+    async def _request_unknown_protocol_version(self, message: Message) -> None:
+        """Request the protocol version after a message, if it is not known."""
+        if self._gateway.protocol_version is None and (
+            message.command != Command.internal
+            or message.message_type not in NO_VERSION_REQUEST_TYPES
+        ):
+            await self.request_protocol_version()
 
     async def request_protocol_version(self) -> None:
         """Request the protocol version from the gateway."""
