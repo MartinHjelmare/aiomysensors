@@ -132,9 +132,15 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
 
         child = self._gateway.nodes[message.node_id].children[message.child_id]
 
-        self._message_schema.validate_value_type(
-            message.message_type, child_type=child.child_type
+        valid_message_types = self._gateway.protocol.VALID_MESSAGE_TYPES.get(
+            child.child_type
         )
+        if valid_message_types and message.message_type not in valid_message_types:
+            raise InvalidMessageError(
+                f"Invalid message type {message.message_type} "
+                f"for child type {child.child_type}, "
+                f"expected one of {valid_message_types}"
+            )
 
         child.set_value(message.message_type, message.payload)
 

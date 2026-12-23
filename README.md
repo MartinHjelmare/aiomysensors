@@ -74,31 +74,24 @@ if __name__ == "__main__":
 
 ### Send messages
 
-Use `set_child_value` to send a new value to a child of a node that the gateway knows:
-
-```py
-from aiomysensors.model.protocol.protocol_22 import SetReq
-
-await gateway.set_child_value(1, 0, SetReq.V_STATUS, "1")
-```
-
-This raises an error if the node or the child is missing, or if the child can't have the value type. The value in `gateway.nodes` does not change until the node reports the new value. Set `ack=True` to request that the node sends the message back, which also updates the value.
-
-Use `send` to send any other message:
+Use `send` to send a message, for example to turn on a light:
 
 ```py
 from aiomysensors.model.message import Message
-from aiomysensors.model.protocol.protocol_22 import Command, Internal
+from aiomysensors.model.protocol.protocol_22 import Command, SetReq
 
 await gateway.send(
     Message(
         node_id=1,
-        child_id=255,
-        command=Command.internal,
-        message_type=Internal.I_REBOOT,
+        child_id=0,
+        command=Command.set,
+        message_type=SetReq.V_STATUS,
+        payload="1",
     )
 )
 ```
+
+The value in `gateway.nodes` does not change until the node reports the new value. Set `ack=1` in the message to request that the node sends the message back, which also updates the value.
 
 If the node is sleeping, the message is sent when the node wakes up.
 

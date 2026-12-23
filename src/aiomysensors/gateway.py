@@ -8,7 +8,6 @@ import logging
 from types import TracebackType
 from typing import Self
 
-from .exceptions import MissingChildError, MissingNodeError
 from .model.message import Message, MessageSchema
 from .model.node import Node
 from .model.protocol import (
@@ -16,7 +15,6 @@ from .model.protocol import (
     ProtocolType,
     get_protocol,
 )
-from .model.protocol.protocol_14 import Command
 from .persistence import Persistence
 from .transport import Transport
 
@@ -102,42 +100,6 @@ class Gateway:
 
         LOGGER.debug("Sending: %s", message)
         await self.transport.write(decoded_message)
-
-    async def set_child_value(
-        self,
-        node_id: int,
-        child_id: int,
-        value_type: int,
-        value: str,
-        *,
-        ack: bool = False,
-    ) -> None:
-        """Send a new value to a child.
-
-        The stored value of the child does not change until the node reports the value
-        or, if ack is set, sends the message back.
-        """
-        if node_id not in self.nodes:
-            raise MissingNodeError(node_id)
-
-        children = self.nodes[node_id].children
-        if child_id not in children:
-            raise MissingChildError(node_id, child_id)
-
-        self._message_schema.validate_value_type(
-            value_type, child_type=children[child_id].child_type
-        )
-
-        await self.send(
-            Message(
-                node_id=node_id,
-                child_id=child_id,
-                command=Command.set,
-                ack=1 if ack else 0,
-                message_type=value_type,
-                payload=value,
-            )
-        )
 
     async def __aenter__(self) -> Self:
         """Connect to the transport."""
