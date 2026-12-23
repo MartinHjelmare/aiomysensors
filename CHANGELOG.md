@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.23.0 (2026-12-23)
+
+### Features
+
+- Add protocol 2.3 ([#605](https://github.com/MartinHjelmare/aiomysensors/pull/605),
+  [`bd8f493`](https://github.com/MartinHjelmare/aiomysensors/commit/bd8f493b5cc80639f2583c348814b31ca04124bd))
+
+
 ## v0.22.0 (2026-12-23)
 
 ### Refactoring
