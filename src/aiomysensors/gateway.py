@@ -79,21 +79,26 @@ class Gateway:
     async def send(self, message: Message) -> None:
         """Send a message.
 
-        A set message for a sleeping node is sent when the node wakes up.
+        A message for a sleeping node is sent when the node wakes up.
         """
         # Validate first, to not keep an invalid message for a sleeping node.
         decoded_message = message.to_string(self._message_schema)
 
-        if message.command == Command.set:
-            set_messages = self._message_buffer.set_messages
-            key = (message.node_id, message.child_id, message.message_type)
-            node = self.nodes.get(message.node_id)
-            if node and node.sleeping:
-                LOGGER.debug("Waiting for the node to wake up to send: %s", message)
-                set_messages[key] = message
-                return
-            # An old message can wait if the node was sleeping before it restarted.
-            set_messages.pop(key, None)
+        sleep_messages = self._message_buffer.sleep_messages
+        key = (
+            message.node_id,
+            message.child_id,
+            message.command,
+            message.message_type,
+        )
+        node = self.nodes.get(message.node_id)
+        if node and node.sleeping:
+            LOGGER.debug("Waiting for the node to wake up to send: %s", message)
+            sleep_messages[key] = message
+            return
+
+        # An old message can wait if the node was sleeping before it restarted.
+        sleep_messages.pop(key, None)
 
         LOGGER.debug("Sending: %s", message)
         await self.transport.write(decoded_message)
@@ -167,7 +172,13 @@ class Config:
 
 @dataclass
 class MessageBuffer:
-    """Represent a sleep message buffer."""
+    """Represent a message buffer.
+
+    internal_messages holds the presentation requests that were sent to missing nodes.
+    sleep_messages holds the messages that wait for a sleeping node to wake up.
+    """
 
     internal_messages: dict[tuple[int, int, int], Message] = field(default_factory=dict)
-    set_messages: dict[tuple[int, int, int], Message] = field(default_factory=dict)
+    sleep_messages: dict[tuple[int, int, int, int], Message] = field(
+        default_factory=dict
+    )

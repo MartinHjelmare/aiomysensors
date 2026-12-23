@@ -70,7 +70,7 @@ async def test_send(
     assert transport.writes == [cmd]
 
 
-@pytest.mark.parametrize("sleeping", [False, True])
+@pytest.mark.usefixtures("node")
 @pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
 @pytest.mark.parametrize(
     ("message_to_send", "write"),
@@ -84,14 +84,10 @@ async def test_send(
 async def test_send_not_set_message(
     gateway: Gateway,
     message_to_send: Message,
-    node: Node,
-    sleeping: bool,
     transport: MockTransport,
     write: str,
 ) -> None:
-    """Test that only set messages wait for a sleeping node."""
-    node.sleeping = sleeping
-
+    """Test sending messages that are not set messages."""
     await gateway.send(message_to_send)
 
     assert transport.writes == [write]
@@ -127,6 +123,39 @@ async def test_send_sleeping_node(
     await anext(gateway.listen())
 
     assert transport.writes == ["0;0;1;0;0;21.0\n"]
+
+
+@pytest.mark.parametrize(
+    ("message_schema", "wake_up"), WAKE_UP_MESSAGES, indirect=["message_schema"]
+)
+async def test_send_sleeping_node_all_commands(
+    gateway: Gateway, node: Node, transport: MockTransport, wake_up: str
+) -> None:
+    """Test that all messages wait until the node wakes up."""
+    node.sleeping = True
+
+    # The set and the req message have the same child id and message type.
+    await gateway.send(Message(0, 0, 1, 0, 0, "20.0"))
+    await gateway.send(Message(0, 0, 2, 0, 0))
+    await gateway.send(Message(0, 255, 3, 0, 13))  # I_REBOOT
+    await gateway.send(Message(0, 255, 3, 0, 19))  # I_PRESENTATION
+
+    assert not transport.writes
+
+    transport.messages.extend([wake_up, wake_up])
+    await anext(gateway.listen())
+
+    writes = [
+        "0;0;1;0;0;20.0\n",
+        "0;0;2;0;0;\n",
+        "0;255;3;0;13;\n",
+        "0;255;3;0;19;\n",
+    ]
+    assert transport.writes == writes
+
+    await anext(gateway.listen())
+
+    assert transport.writes == writes
 
 
 @pytest.mark.usefixtures("child")

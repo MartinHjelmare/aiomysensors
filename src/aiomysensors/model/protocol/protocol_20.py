@@ -76,14 +76,14 @@ class IncomingMessageHandler(IncomingMessageHandler15):
         message: Message,
     ) -> Message:
         """Process the sleep buffer and send it to the woken node."""
-        set_messages = self._message_buffer.set_messages
-        node_keys = [key for key in set_messages if key[0] == message.node_id]
+        sleep_messages = self._message_buffer.sleep_messages
+        node_keys = [key for key in sleep_messages if key[0] == message.node_id]
         for key in node_keys:
             # A new message can replace the message in the buffer during a write.
-            buffer_message = set_messages[key]
+            buffer_message = sleep_messages[key]
             await self._write(buffer_message)
-            if set_messages[key] is buffer_message:
-                set_messages.pop(key)
+            if sleep_messages[key] is buffer_message:
+                sleep_messages.pop(key)
 
         return message
 

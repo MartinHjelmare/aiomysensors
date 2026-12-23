@@ -100,7 +100,7 @@ await gateway.send(
 )
 ```
 
-If the node is sleeping, a set message is sent when the node wakes up. Other messages are sent immediately.
+If the node is sleeping, the message is sent when the node wakes up.
 
 Messages are validated against protocol version 1.4 until the gateway has reported its version. Wait until `gateway.protocol_version` is set before you send a message type that is newer than that.
 
