@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v0.24.0 (2026-12-23)
+
+### Refactoring
+
+- Dispatch messages with a table and one handler entry point
+  ([#606](https://github.com/MartinHjelmare/aiomysensors/pull/606),
+  [`900f73b`](https://github.com/MartinHjelmare/aiomysensors/commit/900f73bd9c4f9f51e160a87069788c1859859441))
+
+### Breaking Changes
+
+- The message handler classes have one entry point, `IncomingMessageHandlerBase.handle`, in place of
+  `get_message_handler`. `MessageHandlerBase` and the decorators `handle_missing_protocol_version`
+  and `handle_missing_node_child` are removed, and the handler methods return `None`.
+
+
 ## v0.23.0 (2026-12-23)
 
 ### Features
