@@ -1,5 +1,7 @@
 """Test the message model."""
 
+from dataclasses import FrozenInstanceError
+
 import pytest
 
 from aiomysensors.exceptions import InvalidMessageError
@@ -16,16 +18,55 @@ def test_dump(message_schema: MessageSchema) -> None:
 
     assert cmd == "0;0;0;0;0;\n"
 
-    msg.node_id = 1
-    msg.child_id = 255
-    msg.command = 3
-    msg.ack = 0
-    msg.message_type = 0
-    msg.payload = "57"
+    msg = Message(1, 255, 3, 0, 0, "57")
 
     cmd = msg.to_string(message_schema)
 
     assert cmd == "1;255;3;0;0;57\n"
+
+
+@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
+@pytest.mark.parametrize(
+    "message",
+    [
+        Message(node_id=-1),
+        Message(node_id=256),
+        Message(child_id=-1),
+        Message(child_id=256),
+        Message(command=-1),
+        Message(command=5),
+        Message(message_type=-1),
+        Message(message_type=999),
+        Message(child_id=5, command=3),
+        Message(child_id=255, command=1),
+    ],
+)
+def test_dump_bad_message(message_schema: MessageSchema, message: Message) -> None:
+    """Test dump of bad message."""
+    with pytest.raises(InvalidMessageError):
+        message.to_string(message_schema)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("node_id", 2),
+        ("child_id", 2),
+        ("command", 2),
+        ("ack", 1),
+        ("message_type", 2),
+        ("payload", "21.0"),
+    ],
+)
+def test_immutable(field: str, value: object) -> None:
+    """Test that a message can't be changed."""
+    msg = Message(1, 1, 1, 0, 0, "20.0")
+
+    with pytest.raises(FrozenInstanceError):
+        setattr(msg, field, value)
+
+    assert msg == Message(1, 1, 1, 0, 0, "20.0")
+    assert hash(msg) == hash(Message(1, 1, 1, 0, 0, "20.0"))
 
 
 @pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
@@ -96,6 +137,10 @@ def test_load_bad_message(message_schema: MessageSchema) -> None:
     # Message that fails on bad message type
     with pytest.raises(InvalidMessageError):
         Message.from_string("0;0;0;0;bad;0\n", message_schema)
+
+    # Message with too few fields
+    with pytest.raises(InvalidMessageError):
+        Message.from_string("0;0;0;0;0\n", message_schema)
 
     # Message that fails on range of node id
     with pytest.raises(InvalidMessageError):
