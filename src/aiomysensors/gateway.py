@@ -174,11 +174,11 @@ class Config:
 class MessageBuffer:
     """Represent a message buffer.
 
-    internal_messages holds the presentation requests that were sent to missing nodes.
+    presentation_requests holds the ids of the nodes that were asked to present.
     sleep_messages holds the messages that wait for a sleeping node to wake up.
     """
 
-    internal_messages: dict[tuple[int, int, int], Message] = field(default_factory=dict)
+    presentation_requests: set[int] = field(default_factory=set)
     sleep_messages: dict[tuple[int, int, int, int], Message] = field(
         default_factory=dict
     )

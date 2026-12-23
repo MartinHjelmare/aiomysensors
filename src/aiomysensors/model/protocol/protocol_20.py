@@ -45,21 +45,16 @@ def handle_missing_node_child[IncomingMessageHandlerT: IncomingMessageHandler](
         try:
             message = await func(self, message)
         except (MissingNodeError, MissingChildError):
-            presentation_message = Message(
-                node_id=message.node_id,
-                child_id=SYSTEM_CHILD_ID,
-                command=Command.internal,
-                message_type=Internal.I_PRESENTATION,
-            )
-            key = (
-                presentation_message.node_id,
-                presentation_message.child_id,
-                presentation_message.message_type,
-            )
             # Only request one presentation to avoid spamming gateway.
-            if key not in self._message_buffer.internal_messages:
+            if message.node_id not in self._message_buffer.presentation_requests:
+                presentation_message = Message(
+                    node_id=message.node_id,
+                    child_id=SYSTEM_CHILD_ID,
+                    command=Command.internal,
+                    message_type=Internal.I_PRESENTATION,
+                )
                 await self._write(presentation_message)
-                self._message_buffer.internal_messages[key] = presentation_message
+                self._message_buffer.presentation_requests.add(message.node_id)
 
             raise
 
@@ -93,13 +88,8 @@ class IncomingMessageHandler(IncomingMessageHandler15):
         message: Message,
     ) -> Message:
         """Process a presentation message."""
-        key = (
-            message.node_id,
-            message.child_id,
-            Internal.I_PRESENTATION,
-        )
-        if key in self._message_buffer.internal_messages:
-            self._message_buffer.internal_messages.pop(key)
+        if message.child_id == SYSTEM_CHILD_ID:
+            self._message_buffer.presentation_requests.discard(message.node_id)
         return await super().handle_presentation(message)
 
     @handle_missing_node_child
