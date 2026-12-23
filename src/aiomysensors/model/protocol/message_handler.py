@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from abc import abstractmethod
 from collections.abc import Callable, Coroutine
-from enum import IntEnum
 import logging
 from typing import TYPE_CHECKING, Any
+
+from aiomysensors.model.const import Command
 
 if TYPE_CHECKING:
     from aiomysensors.gateway import Gateway, MessageBuffer
     from aiomysensors.model.message import Message, MessageSchema
-    from aiomysensors.model.protocol import ProtocolType
 
 LOGGER = logging.getLogger(__package__)
 
@@ -32,11 +32,10 @@ class MessageHandlerBase:
 
     def get_message_handler(
         self,
-        protocol: ProtocolType,
         message: Message,
     ) -> Callable[[Message], Coroutine[Any, Any, Message]]:
-        """Return the correct message handler from the protocol."""
-        command: IntEnum = protocol.Command(message.command)
+        """Return the message handler for the command of the message."""
+        command = Command(message.command)
         message_handler: Callable[
             [Message],
             Coroutine[Any, Any, Message],

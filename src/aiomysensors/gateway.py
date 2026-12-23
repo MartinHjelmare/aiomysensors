@@ -19,7 +19,7 @@ from .model.message import Message, MessageSchema
 from .model.node import Node
 from .model.protocol import (
     DEFAULT_PROTOCOL_VERSION,
-    ProtocolType,
+    ProtocolSpec,
     get_protocol,
 )
 from .persistence import Persistence
@@ -44,15 +44,15 @@ class Gateway:
         )
         message_buffer = self._message_buffer = MessageBuffer()
         message_schema = self._message_schema = MessageSchema(protocol)
-        self._incoming_message_handler = protocol.IncomingMessageHandler(
+        self._incoming_message_handler = protocol.incoming_message_handler(
             self, message_buffer, message_schema
         )
         self._protocol_version: str | None = None
         self._persistence_loaded = False
 
     @property
-    def protocol(self) -> ProtocolType:
-        """Return the correct protocol."""
+    def protocol(self) -> ProtocolSpec:
+        """Return the specification of the protocol version in use."""
         return self._protocol
 
     @property
@@ -68,7 +68,7 @@ class Gateway:
         self._protocol_version = value
         self._protocol = protocol
         message_schema = self._message_schema = MessageSchema(protocol)
-        self._incoming_message_handler = protocol.IncomingMessageHandler(
+        self._incoming_message_handler = protocol.incoming_message_handler(
             self, self._message_buffer, message_schema
         )
 
@@ -99,9 +99,7 @@ class Gateway:
     async def _handle_message(self, decoded_message: str) -> Message:
         """Parse and handle a received message."""
         message = Message.from_string(decoded_message, self._message_schema)
-        message_handler = self._incoming_message_handler.get_message_handler(
-            self.protocol, message
-        )
+        message_handler = self._incoming_message_handler.get_message_handler(message)
         return await message_handler(message)
 
     async def send(self, message: Message) -> None:
