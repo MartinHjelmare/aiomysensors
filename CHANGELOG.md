@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v0.26.1 (2026-12-23)
+
+### Bug Fixes
+
+- Don't request the version after a cancel or a transport error
+  ([#610](https://github.com/MartinHjelmare/aiomysensors/pull/610),
+  [`5237199`](https://github.com/MartinHjelmare/aiomysensors/commit/5237199e1d9076d6765013b169cd48b5c1c275fb))
+
+- Time out a TCP connect and clear the streams on disconnect
+  ([#611](https://github.com/MartinHjelmare/aiomysensors/pull/611),
+  [`851a5e7`](https://github.com/MartinHjelmare/aiomysensors/commit/851a5e758f233ac82769e9a85c09f96c6e1ce2f5))
+
+
 ## v0.26.0 (2026-12-23)
 
 ### Features
