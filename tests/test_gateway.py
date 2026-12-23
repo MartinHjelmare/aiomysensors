@@ -60,6 +60,7 @@ async def test_send(
     cmd = message.to_string(message_schema)
 
     async with gateway:
+        transport.writes.clear()  # The version request on connect.
         await gateway.send(message)
 
     assert transport.writes == [cmd]
@@ -290,7 +291,7 @@ def test_config_invalid_protocol_version(transport: MockTransport) -> None:
 async def test_request_version_on_connect(
     protocol_version: str | None, transport: MockTransport
 ) -> None:
-    """Test that the version is requested on connect until it is known."""
+    """Test that the version is requested on each connect."""
     gateway = Gateway(transport, Config(protocol_version=protocol_version))
     transport.messages.append("0;255;3;0;2;2.3.2\n")
 
@@ -300,10 +301,15 @@ async def test_request_version_on_connect(
 
     assert gateway.protocol_version == "2.3.2"
 
-    async with gateway:
-        pass
+    # The gateway can have a new version after a reconnect.
+    transport.messages.append("0;255;3;0;2;2.4.0\n")
 
-    assert transport.writes == ["0;255;3;0;2;\n"]
+    async with gateway:
+        assert transport.writes == ["0;255;3;0;2;\n"] * 2
+        assert gateway.protocol_version == "2.3.2"
+        await anext(gateway.listen())
+
+    assert gateway.protocol_version == "2.4.0"
 
 
 async def test_request_version_error(tmp_path: Path, transport: MockTransport) -> None:

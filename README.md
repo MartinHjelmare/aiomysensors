@@ -95,7 +95,7 @@ The value in `gateway.nodes` does not change until the node reports the new valu
 
 If the node is sleeping, the message is sent when the node wakes up.
 
-The gateway is asked for its protocol version on connect, if the version is not known. Messages are validated against version 1.4 until `gateway.protocol_version` is set. Use the config to start with another version, and to send newer message types before the gateway answers:
+The gateway is asked for its protocol version on connect. Messages are validated against version 1.4 until `gateway.protocol_version` is set. Use the config to start with another version, and to send newer message types before the gateway answers:
 
 ```py
 from aiomysensors import Config, Gateway

@@ -108,13 +108,13 @@ class Gateway:
         if self.persistence:
             await self.persistence.load()
         await self.transport.connect()
-        if self.protocol_version is None:
-            try:
-                await self._incoming_message_handler.request_protocol_version()
-            except BaseException:
-                # The exit method is not called when the enter method fails.
-                await self.transport.disconnect()
-                raise
+        try:
+            # The version can change while the gateway is disconnected.
+            await self._incoming_message_handler.request_protocol_version()
+        except BaseException:
+            # The exit method is not called when the enter method fails.
+            await self.transport.disconnect()
+            raise
         if self.persistence:
             await self.persistence.start()
         return self
