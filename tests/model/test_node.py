@@ -4,6 +4,7 @@ from mashumaro.exceptions import MissingField
 import pytest
 
 from aiomysensors.exceptions import MissingChildError
+from aiomysensors.model.const import Presentation
 from aiomysensors.model.node import Child, Node
 from tests.common import NODE_CHILD_SERIALIZED, NODE_SERIALIZED
 
@@ -50,6 +51,14 @@ def test_load() -> None:
     assert child.child_type == 6
     assert child.description == "test child 0"
     assert child.values == {0: "20.0"}
+
+
+def test_load_no_node_type() -> None:
+    """Test that a node that has not sent a presentation gets the default type."""
+    node = Node.from_dict({**NODE_SERIALIZED, "node_type": None})
+
+    assert node.node_type == Presentation.S_ARDUINO_NODE
+    assert node.to_dict() == NODE_SERIALIZED
 
 
 def test_load_bad_node() -> None:

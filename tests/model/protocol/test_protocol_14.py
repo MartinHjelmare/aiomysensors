@@ -1,6 +1,6 @@
 """Test protocol 1.4."""
 
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DefaultContext
 import time
@@ -381,6 +381,19 @@ async def test_internal_version(command: str, transport: MockTransport) -> None:
     assert gateway.protocol_version == "2.0"
 
 
+async def test_internal_version_other_node(transport: MockTransport) -> None:
+    """Test that a version from a node does not change the gateway version."""
+    gateway = Gateway(transport)
+    command = "1;255;3;0;2;2.0\n"
+    transport.messages.append(command)
+
+    msg = await anext(gateway.listen())
+
+    assert message_to_line(msg) == command
+    assert gateway.protocol_version is None
+    assert gateway.protocol is get_protocol("1.4")
+
+
 @pytest.mark.usefixtures("command")
 @pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
 @pytest.mark.parametrize(
@@ -389,13 +402,25 @@ async def test_internal_version(command: str, transport: MockTransport) -> None:
         (
             Message(255, 255, 3, 0, 3),  # command
             DefaultContext(),  # context
-            0,  # nodes_before
+            [],  # nodes_before
             ["255;255;3;0;4;1\n"],  # writes
         ),  # Valid id request message
         (
             Message(255, 255, 3, 0, 3),  # command
-            LogsMessageError(TooManyNodesError),  # context
-            255,  # nodes_before
+            DefaultContext(),  # context
+            [0, 1, 5],  # nodes_before
+            ["255;255;3;0;4;6\n"],  # writes
+        ),  # The next id is above the known ids
+        (
+            Message(255, 255, 3, 0, 3),  # command
+            DefaultContext(),  # context
+            [0, 1, 2, 254],  # nodes_before
+            ["255;255;3;0;4;3\n"],  # writes
+        ),  # The highest id is in use, a lower id is free
+        (
+            Message(255, 255, 3, 0, 3),  # command
+            LogsMessageError(TooManyNodesError, match="All 254 node ids"),  # context
+            range(255),  # nodes_before
             [],  # writes
         ),  # Too many nodes
     ],
@@ -403,13 +428,13 @@ async def test_internal_version(command: str, transport: MockTransport) -> None:
 )
 async def test_internal_id_request(
     context: AbstractContextManager,
-    nodes_before: int,
+    nodes_before: Iterable[int],
     writes: list[str],
     gateway: Gateway,
     transport: MockTransport,
 ) -> None:
     """Test internal id request command."""
-    for node_id in range(nodes_before):
+    for node_id in nodes_before:
         gateway.nodes[node_id] = Node(
             node_id=node_id,
             node_type=17,

@@ -213,10 +213,7 @@ async def test_listen_too_many_nodes(
         (
             "aiomysensors",
             logging.WARNING,
-            (
-                f"Skipped {Message(255, 255, 3, 0, 3)}: "
-                "More than 255 nodes present in network."
-            ),
+            f"Skipped {Message(255, 255, 3, 0, 3)}: All 254 node ids are in use.",
         )
     ]
 

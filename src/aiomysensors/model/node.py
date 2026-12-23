@@ -8,6 +8,7 @@ from mashumaro import DataClassDictMixin, field_options
 from mashumaro.config import BaseConfig
 
 from aiomysensors.exceptions import MissingChildError
+from aiomysensors.model.const import Presentation
 
 
 def clamp_battery_level(battery_level: int) -> int:
@@ -23,7 +24,7 @@ class Node(DataClassDictMixin):
     node_type: int = field(
         metadata=field_options(
             alias="type",
-            deserialize=lambda x: 18 if x is None else x,
+            deserialize=lambda x: Presentation.S_ARDUINO_NODE if x is None else x,
         )
     )
     protocol_version: str
