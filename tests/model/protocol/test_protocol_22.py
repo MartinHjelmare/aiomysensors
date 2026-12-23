@@ -116,7 +116,7 @@ async def test_pre_sleep_notification(
     transport: MockTransport,
 ) -> None:
     """Test internal pre sleep notification command."""
-    protocol_version = gateway.protocol.VERSION
+    protocol_version = gateway.protocol.version
     # Set a node that won't send a pre sleep notification.
     gateway.nodes[1] = node = Node(
         node_id=1,

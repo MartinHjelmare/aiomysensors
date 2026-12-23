@@ -5,6 +5,13 @@ from dataclasses import FrozenInstanceError
 import pytest
 
 from aiomysensors.exceptions import InvalidMessageError
+from aiomysensors.model.const import (
+    Command,
+    Internal,
+    Presentation,
+    SetReq,
+    Stream,
+)
 from aiomysensors.model.message import Message, MessageSchema
 from aiomysensors.model.protocol import PROTOCOL_VERSIONS
 
@@ -165,3 +172,57 @@ def test_load_bad_message(message_schema: MessageSchema) -> None:
     # Message with incorrect child id and command type combination
     with pytest.raises(InvalidMessageError):
         Message.from_string("1;255;1;0;0;0\n", message_schema)
+
+
+@pytest.mark.parametrize(
+    ("message_schema", "child_id", "command", "last_type"),
+    [
+        ("1.4", 1, Command.presentation, Presentation.S_SCENE_CONTROLLER),
+        ("1.5", 1, Command.presentation, Presentation.S_MOISTURE),
+        ("2.0", 1, Command.presentation, Presentation.S_WATER_QUALITY),
+        ("2.1", 1, Command.presentation, Presentation.S_WATER_QUALITY),
+        ("2.2", 1, Command.presentation, Presentation.S_WATER_QUALITY),
+        ("1.4", 1, Command.set, SetReq.V_CURRENT),
+        ("1.5", 1, Command.set, SetReq.V_HVAC_FLOW_MODE),
+        ("2.0", 1, Command.set, SetReq.V_POWER_FACTOR),
+        ("2.1", 1, Command.set, SetReq.V_POWER_FACTOR),
+        ("2.2", 1, Command.set, SetReq.V_POWER_FACTOR),
+        ("1.4", 1, Command.req, SetReq.V_CURRENT),
+        ("1.5", 1, Command.req, SetReq.V_HVAC_FLOW_MODE),
+        ("2.0", 1, Command.req, SetReq.V_POWER_FACTOR),
+        ("2.1", 1, Command.req, SetReq.V_POWER_FACTOR),
+        ("2.2", 1, Command.req, SetReq.V_POWER_FACTOR),
+        ("1.4", 255, Command.internal, Internal.I_GATEWAY_READY),
+        ("1.5", 255, Command.internal, Internal.I_NONCE_RESPONSE),
+        ("2.0", 255, Command.internal, Internal.I_DEBUG),
+        ("2.1", 255, Command.internal, Internal.I_DEBUG),
+        ("2.2", 255, Command.internal, Internal.I_POST_SLEEP_NOTIFICATION),
+        ("1.4", 255, Command.stream, Stream.ST_IMAGE),
+        ("1.5", 255, Command.stream, Stream.ST_IMAGE),
+        ("2.0", 255, Command.stream, Stream.ST_IMAGE),
+        ("2.1", 255, Command.stream, Stream.ST_IMAGE),
+        ("2.2", 255, Command.stream, Stream.ST_IMAGE),
+    ],
+    indirect=["message_schema"],
+)
+def test_load_last_message_type(
+    message_schema: MessageSchema, child_id: int, command: int, last_type: int
+) -> None:
+    """Test that a version only accepts the message types that it has."""
+    line = f"1;{child_id};{command};0;{{}};\n"
+
+    msg = Message.from_string(line.format(int(last_type)), message_schema)
+
+    assert msg.message_type == last_type
+
+    with pytest.raises(InvalidMessageError, match="message type must one of"):
+        Message.from_string(line.format(last_type + 1), message_schema)
+
+
+def test_old_type_names() -> None:
+    """Test that the old name of a type is an alias for the new name."""
+    assert Presentation.S_LIGHT is Presentation.S_BINARY
+    assert SetReq.V_LIGHT is SetReq.V_STATUS
+    assert SetReq.V_HEATER is SetReq.V_HVAC_FLOW_STATE
+    assert SetReq.V_HEATER_SW is SetReq.V_HVAC_SPEED
+    assert Internal.I_HEARTBEAT is Internal.I_HEARTBEAT_REQUEST

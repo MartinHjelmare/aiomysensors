@@ -10,12 +10,20 @@ from typing import TYPE_CHECKING, Literal, Self
 
 from aiomysensors.exceptions import InvalidMessageError
 
-from .const import BROADCAST_ID, SYSTEM_CHILD_ID
+from .const import (
+    BROADCAST_ID,
+    NODE_ID_REQUEST_TYPES,
+    STRICT_SYSTEM_COMMAND_TYPES,
+    SYSTEM_CHILD_ID,
+    VALID_SYSTEM_COMMAND_TYPES,
+    Command,
+)
 
 if TYPE_CHECKING:
-    from .protocol import ProtocolType
+    from .protocol import ProtocolSpec
 
 DELIMITER = ";"
+VALID_COMMANDS = frozenset(Command)
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +84,7 @@ def _to_int(value: str, name: str) -> int:
 class MessageSchema:
     """Represent the message validation schema."""
 
-    protocol: ProtocolType
+    protocol: ProtocolSpec
 
     def validate_node_id(self, node_id: int) -> None:
         """Validate the node id field."""
@@ -100,13 +108,10 @@ class MessageSchema:
         self.validate_command(command, child_id)
         self.validate_message_type(message_type, command)
 
-        if (
-            command == self.protocol.INTERNAL_COMMAND_TYPE
-            and message_type in self.protocol.NODE_ID_REQUEST_TYPES
-        ):
+        if command == Command.internal and message_type in NODE_ID_REQUEST_TYPES:
             return
 
-        if command in self.protocol.STRICT_SYSTEM_COMMAND_TYPES:
+        if command in STRICT_SYSTEM_COMMAND_TYPES:
             valid_child_id = SYSTEM_CHILD_ID
             error = (
                 f"When message command is {command}, child_id must be {SYSTEM_CHILD_ID}"
@@ -117,15 +122,13 @@ class MessageSchema:
 
     def validate_command(self, command: int, child_id: int) -> None:
         """Validate a command."""
-        command_type = self.protocol.Command
-
-        valid_commands = {member.value for member in tuple(command_type)}
+        valid_commands = VALID_COMMANDS
         if child_id == SYSTEM_CHILD_ID:
-            valid_commands = self.protocol.VALID_SYSTEM_COMMAND_TYPES
+            valid_commands = VALID_SYSTEM_COMMAND_TYPES
 
         if command not in valid_commands:
             raise InvalidMessageError(
-                f"The command type must one of {valid_commands} "
+                f"The command type must one of {set(valid_commands)} "
                 f"when child id is {child_id}, got {command}.",
             )
 
@@ -136,10 +139,10 @@ class MessageSchema:
 
     def validate_message_type(self, message_type: int, command: int) -> None:
         """Validate a message type."""
-        valid_message_types = self.protocol.VALID_COMMAND_TYPES[command]
+        valid_message_types = self.protocol.get_message_types(command)
 
         if message_type not in valid_message_types:
             raise InvalidMessageError(
-                f"The message type must one of {valid_message_types} "
+                f"The message type must one of {set(valid_message_types)} "
                 f"when command is {command}, got {message_type}.",
             )
