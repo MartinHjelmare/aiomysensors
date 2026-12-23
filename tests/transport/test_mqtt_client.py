@@ -10,11 +10,12 @@ from paho.mqtt.client import MQTTMessage
 import pytest
 
 from aiomysensors.exceptions import (
+    InvalidMessageError,
     TransportError,
     TransportFailedError,
     TransportReadError,
 )
-from aiomysensors.model.message import Message, MessageSchema
+from aiomysensors.model.message import Message
 from aiomysensors.transport.mqtt_client import PAHO_MQTT_LOGGER, MQTTClient
 
 HOST = "mqtt.org"
@@ -25,9 +26,11 @@ UUID = 1234
 MQTT_CLIENT_ID = f"aiomysensors-{UUID}"
 
 
-def create_message(payload: bytes) -> AIOMQTTMessage:
+def create_message(
+    payload: bytes, topic: str = f"{IN_PREFIX}/0/255/3/0/11"
+) -> AIOMQTTMessage:
     """Create a received MQTT message."""
-    mqtt_message = MQTTMessage(topic=f"{IN_PREFIX}/0/255/3/0/11".encode())
+    mqtt_message = MQTTMessage(topic=topic.encode())
     mqtt_message.payload = payload
     return AIOMQTTMessage._from_paho_message(mqtt_message)  # noqa: SLF001
 
@@ -158,7 +161,7 @@ async def test_read_write(mqtt: AsyncMock, client_id: str) -> None:
 
     await asyncio.sleep(0)
     read = await transport.read()
-    assert read == "0;255;3;1;11;test"
+    assert read == Message(0, 255, 3, 1, 11, "test")
 
     await transport.write(read)
     assert mqtt_client.publish.call_count == 1
@@ -173,7 +176,7 @@ async def test_read_write(mqtt: AsyncMock, client_id: str) -> None:
     # Test writing with empty payload
     mqtt_client.publish.reset_mock()
 
-    await transport.write("0;255;3;1;11;\n")
+    await transport.write(Message(0, 255, 3, 1, 11))
     assert mqtt_client.publish.call_count == 1
     assert mqtt_client.publish.call_args == call(
         f"{OUT_PREFIX}/0/255/3/1/11",
@@ -221,7 +224,7 @@ async def test_read_failure(mqtt: AsyncMock, client_id: str) -> None:
     await asyncio.sleep(0)
     read = await transport.read()
 
-    assert read == "0;0;0;0;0;test"
+    assert read == Message(payload="test")
 
     with pytest.raises(TransportFailedError):
         await transport.read()
@@ -231,13 +234,10 @@ async def test_read_failure(mqtt: AsyncMock, client_id: str) -> None:
     assert mqtt_client.__aexit__.call_count == 1
 
 
-async def test_write_failure(
-    mqtt: AsyncMock, client_id: str, message: Message, message_schema: MessageSchema
-) -> None:
+async def test_write_failure(mqtt: AsyncMock, client_id: str) -> None:
     """Test MQTT transport write failure."""
     mqtt_client = mqtt.return_value
     mqtt_client.publish.side_effect = MqttError("Boom")
-    cmd = message.to_string(message_schema)
 
     transport = MQTTClient(HOST, PORT, IN_PREFIX, OUT_PREFIX)
 
@@ -253,7 +253,7 @@ async def test_write_failure(
     )
 
     with pytest.raises(TransportFailedError):
-        await transport.write(cmd)
+        await transport.write(Message())
 
     assert mqtt_client.publish.call_count == 1
 
@@ -283,7 +283,7 @@ async def test_disconnect_while_receiving(mqtt: AsyncMock) -> None:
     tasks_before = asyncio.all_tasks()
 
     await transport.connect()
-    assert await transport.read() == "0;255;3;0;11;test"
+    assert await transport.read() == Message(0, 255, 3, 0, 11, "test")
     await transport.disconnect()
 
     assert mqtt_client.__aexit__.call_count == 1
@@ -359,7 +359,7 @@ async def test_connect_twice(mqtt: AsyncMock) -> None:
     assert mqtt.call_count == 1
     # The received message is still there.
     async with asyncio.timeout(1):
-        assert await transport.read() == "0;255;3;0;11;test"
+        assert await transport.read() == Message(0, 255, 3, 0, 11, "test")
 
     await transport.disconnect()
 
@@ -411,7 +411,7 @@ async def test_connect_while_disconnecting(mqtt: AsyncMock) -> None:
     await connect_task
 
     async with asyncio.timeout(1):
-        assert await transport.read() == "0;255;3;0;11;test"
+        assert await transport.read() == Message(0, 255, 3, 0, 11, "test")
 
     await transport.disconnect()
 
@@ -458,7 +458,7 @@ async def test_write_not_connected() -> None:
     transport = MQTTClient(HOST, PORT, IN_PREFIX, OUT_PREFIX)
 
     with pytest.raises(TransportError):
-        await transport.write("0;255;3;0;11;test")
+        await transport.write(Message(0, 255, 3, 0, 11, "test"))
 
 
 async def test_connect_after_connect_failure(mqtt: AsyncMock) -> None:
@@ -480,7 +480,7 @@ async def test_connect_after_connect_failure(mqtt: AsyncMock) -> None:
     mqtt_client.__aenter__.side_effect = None
 
     await transport.connect()
-    assert await transport.read() == "0;255;3;0;11;test"
+    assert await transport.read() == Message(0, 255, 3, 0, 11, "test")
     await transport.disconnect()
 
 
@@ -501,7 +501,7 @@ async def test_connect_after_subscribe_failure(mqtt: AsyncMock) -> None:
     mqtt_client.subscribe.side_effect = None
 
     await transport.connect()
-    assert await transport.read() == "0;255;3;0;11;test"
+    assert await transport.read() == Message(0, 255, 3, 0, 11, "test")
     await transport.disconnect()
 
     assert mqtt_client.__aexit__.call_count == 2
@@ -534,7 +534,7 @@ async def test_read_invalid_payload(mqtt: AsyncMock) -> None:
             await transport.read()
 
         assert exc_info.value.partial_bytes == b"\xff"
-        assert await transport.read() == "0;255;3;0;11;test"
+        assert await transport.read() == Message(0, 255, 3, 0, 11, "test")
 
     await transport.disconnect()
 
@@ -566,5 +566,50 @@ async def test_connect_discards_old_messages(mqtt: AsyncMock) -> None:
     mock_messages(mqtt_client, create_message(b"new"))
 
     await transport.connect()
-    assert await transport.read() == "0;255;3;0;11;new"
+    assert await transport.read() == Message(0, 255, 3, 0, 11, "new")
+    await transport.disconnect()
+
+
+@pytest.mark.parametrize("payload", ["a;b;c", ";", "text with end space ", "a/b"])
+async def test_payload_is_kept(mqtt: AsyncMock, payload: str) -> None:
+    """Test that a payload is read and written as it is."""
+    mqtt_client = mqtt.return_value
+    mock_messages(
+        mqtt_client, create_message(payload.encode(), f"{IN_PREFIX}/1/2/1/0/47")
+    )
+    transport = MQTTClient(HOST, PORT, IN_PREFIX, OUT_PREFIX)
+    message = Message(1, 2, 1, 0, 47, payload)
+
+    await transport.connect()
+    assert await transport.read() == message
+    await transport.write(message)
+    await transport.disconnect()
+
+    assert mqtt_client.publish.call_args_list == [
+        call(
+            f"{OUT_PREFIX}/1/2/1/0/47",
+            qos=0,
+            retain=False,
+            timeout=10,
+            payload=payload,
+        )
+    ]
+
+
+@pytest.mark.parametrize("topic", [f"{IN_PREFIX}/0/x/3/0/11", "0/255/3"])
+async def test_read_not_a_message(mqtt: AsyncMock, topic: str) -> None:
+    """Test that a topic that is not a message does not stop the transport."""
+    mock_messages(
+        mqtt.return_value, create_message(b"test", topic), create_message(b"test")
+    )
+    transport = MQTTClient(HOST, PORT, IN_PREFIX, OUT_PREFIX)
+
+    await transport.connect()
+
+    async with asyncio.timeout(1):
+        with pytest.raises(InvalidMessageError):
+            await transport.read()
+
+        assert await transport.read() == Message(0, 255, 3, 0, 11, "test")
+
     await transport.disconnect()

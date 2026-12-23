@@ -12,6 +12,7 @@ from aiomysensors.gateway import Gateway
 from aiomysensors.model.message import Message, MessageSchema
 from aiomysensors.model.node import Child, Node
 from aiomysensors.model.protocol import PROTOCOL_VERSIONS
+from aiomysensors.transport import message_to_line
 from tests.common import (
     DEFAULT_NODE_CHILD_SERIALIZED,
     NODE_CHILD_SERIALIZED,
@@ -193,13 +194,12 @@ async def test_gateway_ready(
     command: str,
     writes: list[str],
     gateway: Gateway,
-    message_schema: MessageSchema,
     transport: MockTransport,
 ) -> None:
     """Test internal gateway ready command."""
     msg = await anext(gateway.listen())
 
-    assert msg.to_string(message_schema) == command
+    assert message_to_line(msg) == command
     assert transport.writes == writes
 
 
@@ -396,7 +396,7 @@ async def test_missing_node(
 
     msg = await anext(gateway.listen())
 
-    assert msg.to_string(message_schema) == presentation_command
+    assert message_to_line(msg) == presentation_command
     assert gateway.nodes
     assert gateway.nodes[1]
     node = gateway.nodes[1]
@@ -418,7 +418,7 @@ async def test_missing_node(
 
     msg = await anext(gateway.listen())
 
-    assert msg.to_string(message_schema) == presentation_command
+    assert message_to_line(msg) == presentation_command
     assert gateway.nodes
     assert gateway.nodes[1]
     node = gateway.nodes[1]
@@ -430,7 +430,7 @@ async def test_missing_node(
 
     msg = await anext(gateway.listen())
 
-    assert msg.to_string(message_schema) == command
+    assert message_to_line(msg) == command
     # Check transport messages after fourth command.
     assert transport.writes == fourth_writes
 

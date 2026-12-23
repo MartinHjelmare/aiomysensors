@@ -10,6 +10,7 @@ from aiomysensors.model.const import DEFAULT_PROTOCOL_VERSION
 from aiomysensors.model.message import Message, MessageSchema
 from aiomysensors.model.node import Child, Node
 from aiomysensors.model.protocol import get_protocol
+from aiomysensors.transport import message_to_line
 from tests.common import MockTransport
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
@@ -60,10 +61,10 @@ def transport_fixture() -> MockTransport:
 
 
 @pytest.fixture(name="message")
-def message_fixture(message_schema: MessageSchema, transport: MockTransport) -> Message:
+def message_fixture(transport: MockTransport) -> Message:
     """Mock a message."""
     message = Message(0, 0, 1, 0, 0, "20.0")
-    cmd = message.to_string(message_schema)
+    cmd = message_to_line(message)
     transport.messages.append(cmd)
     return message
 

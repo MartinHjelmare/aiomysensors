@@ -16,9 +16,10 @@ from aiomysensors.exceptions import (
     TooManyNodesError,
 )
 from aiomysensors.gateway import Gateway
-from aiomysensors.model.message import Message, MessageSchema
+from aiomysensors.model.message import Message
 from aiomysensors.model.node import Node
 from aiomysensors.model.protocol import PROTOCOL_VERSIONS, get_protocol
+from aiomysensors.transport import message_to_line
 from tests.common import (
     DEFAULT_CHILD,
     DEFAULT_NODE_CHILD_SERIALIZED,
@@ -82,13 +83,12 @@ async def test_presentation(
 @pytest.mark.parametrize("protocol_version", list(PROTOCOL_VERSIONS))
 async def test_presentation_gateway_protocol_version(
     protocol_version: str,
-    message_schema: MessageSchema,
     transport: MockTransport,
 ) -> None:
     """Test that gateway presentation sets protocol version."""
     gateway = Gateway(transport)
     message = Message(0, 255, 0, 0, 17, protocol_version)
-    command = message.to_string(message_schema)
+    command = message_to_line(message)
     transport.messages.append(command)
     gateway_protocol_version: str | None
     gateway_protocol_version = gateway.protocol_version
@@ -96,7 +96,7 @@ async def test_presentation_gateway_protocol_version(
 
     msg = await anext(gateway.listen())
 
-    assert msg.to_string(message_schema) == command
+    assert message_to_line(msg) == command
     gateway_protocol_version = gateway.protocol_version
     assert gateway_protocol_version == protocol_version
     assert gateway.protocol is get_protocol(protocol_version)
@@ -119,13 +119,12 @@ async def test_invalid_gateway_protocol_version(
     message_type: int,
     writes: list[str],
     payload: str,
-    message_schema: MessageSchema,
     transport: MockTransport,
 ) -> None:
     """Test that an invalid gateway version is rejected and changes no state."""
     gateway = Gateway(transport)
     invalid_message = Message(0, 255, command_type, 0, message_type, payload)
-    transport.messages.append(invalid_message.to_string(message_schema))
+    transport.messages.append(message_to_line(invalid_message))
 
     with LogsMessageError(InvalidMessageError, match=f"protocol version.*'{payload}'"):
         await anext(gateway.listen())
@@ -144,7 +143,7 @@ async def test_invalid_gateway_protocol_version(
     assert "0;255;3;0;2;\n" in transport.writes
 
     valid_message = Message(0, 255, command_type, 0, message_type, "2.2")
-    transport.messages.append(valid_message.to_string(message_schema))
+    transport.messages.append(message_to_line(valid_message))
 
     await anext(gateway.listen())
 
@@ -153,7 +152,7 @@ async def test_invalid_gateway_protocol_version(
     assert gateway.protocol is get_protocol("2.2")
 
     # An invalid version does not replace a known version.
-    transport.messages.append(invalid_message.to_string(message_schema))
+    transport.messages.append(message_to_line(invalid_message))
 
     with LogsMessageError(InvalidMessageError, match=f"protocol version.*'{payload}'"):
         await anext(gateway.listen())
@@ -367,21 +366,18 @@ async def test_stream(context: AbstractContextManager, gateway: Gateway) -> None
         await anext(gateway.listen())
 
 
-@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
 @pytest.mark.parametrize(
     "command",
     [Message(0, 255, 3, 0, 2, "2.0")],
     indirect=["command"],
 )
-async def test_internal_version(
-    command: str, message_schema: MessageSchema, transport: MockTransport
-) -> None:
+async def test_internal_version(command: str, transport: MockTransport) -> None:
     """Test internal version command."""
     gateway = Gateway(transport)
 
     msg = await anext(gateway.listen())
 
-    assert msg.to_string(message_schema) == command
+    assert message_to_line(msg) == command
     assert gateway.protocol_version == "2.0"
 
 
@@ -448,7 +444,6 @@ async def test_internal_config(
     metric: bool,
     writes: list[str],
     gateway: Gateway,
-    message_schema: MessageSchema,
     transport: MockTransport,
 ) -> None:
     """Test internal config command."""
@@ -456,7 +451,7 @@ async def test_internal_config(
 
     msg = await anext(gateway.listen())
 
-    assert msg.to_string(message_schema) == command
+    assert message_to_line(msg) == command
     assert transport.writes == writes
 
 
@@ -476,13 +471,12 @@ async def test_internal_time(
     command: str,
     writes: list[str],
     gateway: Gateway,
-    message_schema: MessageSchema,
     transport: MockTransport,
 ) -> None:
     """Test internal time command."""
     msg = await anext(gateway.listen())
 
-    assert msg.to_string(message_schema) == command
+    assert message_to_line(msg) == command
     assert transport.writes == writes
 
 

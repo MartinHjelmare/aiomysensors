@@ -114,4 +114,5 @@ class IncomingMessageHandlerBase:
     async def _write(self, message: Message) -> None:
         """Write a message to the transport, also when the node is sleeping."""
         LOGGER.debug("Sending: %s", message)
-        await self._gateway.transport.write(message.to_string(self._message_schema))
+        self._message_schema.validate(message)
+        await self._gateway.transport.write(message)

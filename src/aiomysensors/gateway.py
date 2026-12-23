@@ -82,27 +82,22 @@ class Gateway:
         """
         while True:
             try:
-                decoded_message = await self.transport.read()
-            except TransportReadError as err:
+                message = await self.transport.read()
+            except (InvalidMessageError, TransportReadError) as err:
                 LOGGER.warning("%s", err)
                 continue
 
             try:
-                message = await self._handle_message(decoded_message)
+                self._message_schema.validate(message)
+                await self._incoming_message_handler.handle(message)
             except (MissingNodeError, MissingChildError) as err:
-                LOGGER.debug("Skipped message %r: %s", decoded_message, err)
+                LOGGER.debug("Skipped %s: %s", message, err)
                 continue
             except (InvalidMessageError, TooManyNodesError) as err:
-                LOGGER.warning("Skipped message %r: %s", decoded_message, err)
+                LOGGER.warning("Skipped %s: %s", message, err)
                 continue
 
             yield message
-
-    async def _handle_message(self, decoded_message: str) -> Message:
-        """Parse and handle a received message."""
-        message = Message.from_string(decoded_message, self._message_schema)
-        await self._incoming_message_handler.handle(message)
-        return message
 
     async def send(self, message: Message) -> None:
         """Send a message.
@@ -110,7 +105,7 @@ class Gateway:
         A message for a sleeping node is sent when the node wakes up.
         """
         # Validate first, to not keep an invalid message for a sleeping node.
-        decoded_message = message.to_string(self._message_schema)
+        self._message_schema.validate(message)
 
         sleep_messages = self._message_buffer.sleep_messages
         key = (
@@ -129,7 +124,7 @@ class Gateway:
         sleep_messages.pop(key, None)
 
         LOGGER.debug("Sending: %s", message)
-        await self.transport.write(decoded_message)
+        await self.transport.write(message)
 
     async def __aenter__(self) -> Self:
         """Connect to the transport.

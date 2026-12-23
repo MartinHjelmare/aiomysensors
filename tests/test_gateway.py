@@ -24,8 +24,9 @@ from aiomysensors.model.const import (
     Stream,
 )
 from aiomysensors.model.message import Message, MessageSchema
-from aiomysensors.model.node import Node
+from aiomysensors.model.node import Child, Node
 from aiomysensors.model.protocol import PROTOCOL_VERSIONS
+from aiomysensors.transport import message_to_line
 from tests.common import (
     LogsMessageError,
     MockTransport,
@@ -47,15 +48,14 @@ WAKE_UP_MESSAGES = [
 async def test_listen(
     gateway: Gateway,
     message: Message,
-    message_schema: MessageSchema,
 ) -> None:
     """Test gateway listen."""
-    cmd = message.to_string(message_schema)
+    cmd = message_to_line(message)
 
     async with gateway:
         msg = await anext(gateway.listen())
 
-    assert msg.to_string(message_schema) == cmd
+    assert message_to_line(msg) == cmd
 
 
 @pytest.mark.parametrize(
@@ -95,7 +95,6 @@ async def test_listen_child_value_types(
 async def test_listen_message_errors(
     caplog: pytest.LogCaptureFixture,
     gateway: Gateway,
-    message_schema: MessageSchema,
     transport: MockTransport,
 ) -> None:
     """Test that listen logs a message error and reads the next message."""
@@ -103,17 +102,19 @@ async def test_listen_message_errors(
     good_message = Message(0, 0, 1, 0, 0, "25.0")
     transport.messages.extend(
         [
-            "x;0;1;0;0;25.0\n",  # invalid node id
+            "x;0;1;0;0;25.0\n",  # not a message
+            "0;0;1;0;999;25.0\n",  # invalid message type
+            "0;0;1;0;0;25.0\r1\n",  # line break in the payload
             "1;0;1;0;0;25.0\n",  # missing node
             "0;1;1;0;0;25.0\n",  # missing child
-            good_message.to_string(message_schema),
+            message_to_line(good_message),
         ]
     )
     read = transport.read
     read_error = TransportReadError(UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad"))
     calls = 0
 
-    async def read_with_error() -> str:
+    async def read_with_error() -> Message:
         """Raise a read error on the first read."""
         nonlocal calls
         calls += 1
@@ -126,6 +127,7 @@ async def test_listen_message_errors(
 
     assert message == good_message
     assert gateway.nodes[0].children[0].values[0] == "25.0"
+    protocol = gateway.protocol
     records = [
         (level, text)
         for name, level, text in caplog.record_tuples
@@ -135,17 +137,63 @@ async def test_listen_message_errors(
         (logging.WARNING, str(read_error)),
         (
             logging.WARNING,
-            "Skipped message 'x;0;1;0;0;25.0\\n': The node_id type must be an integer.",
+            (
+                "Failed to parse fields ['x', '0', '1', '0', '0', '25.0'] to message: "
+                "invalid literal for int() with base 10: 'x'"
+            ),
+        ),
+        (
+            logging.WARNING,
+            (
+                f"Skipped {Message(0, 0, 1, 0, 999, '25.0')}: "
+                f"The message type must one of {set(protocol.get_message_types(1))} "
+                "when command is 1, got 999."
+            ),
+        ),
+        (
+            logging.WARNING,
+            (
+                f"Skipped {Message(0, 0, 1, 0, 0, '25.0\r1')}: "
+                "The payload must not have a line break, got '25.0\\r1'."
+            ),
         ),
         (
             logging.DEBUG,
-            "Skipped message '1;0;1;0;0;25.0\\n': Node 1 not found.",
+            f"Skipped {Message(1, 0, 1, 0, 0, '25.0')}: Node 1 not found.",
         ),
         (
             logging.DEBUG,
-            "Skipped message '0;1;1;0;0;25.0\\n': Child 1 on node 0 not found.",
+            f"Skipped {Message(0, 1, 1, 0, 0, '25.0')}: Child 1 on node 0 not found.",
         ),
     ]
+
+
+@pytest.mark.parametrize("message_schema", ["2.0"], indirect=True)
+async def test_req_payload_is_kept(
+    gateway: Gateway, node: Node, transport: MockTransport
+) -> None:
+    """Test that a req message is answered with the value that was received."""
+    node.add_child(1, Presentation.S_INFO)
+    transport.messages.extend(["0;1;1;0;47;a;b \n", "0;1;2;0;47;\n"])
+    listener = gateway.listen()
+
+    await anext(listener)
+    await anext(listener)
+
+    assert transport.writes == ["0;1;1;0;47;a;b \n"]
+
+
+async def test_req_invalid_stored_value(
+    child: Child, gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that a stored value with a line break is not written."""
+    child.values[0] = "20.0\n0;0;1;0;0;21.0"
+    transport.messages.append("0;0;2;0;0;\n")
+
+    with LogsMessageError(InvalidMessageError, match="line break"):
+        await anext(gateway.listen())
+
+    assert not transport.writes
 
 
 async def test_listen_too_many_nodes(
@@ -166,7 +214,7 @@ async def test_listen_too_many_nodes(
             "aiomysensors",
             logging.WARNING,
             (
-                "Skipped message '255;255;3;0;3;\\n': "
+                f"Skipped {Message(255, 255, 3, 0, 3)}: "
                 "More than 255 nodes present in network."
             ),
         )
@@ -205,11 +253,10 @@ async def test_listen_write_error(gateway: Gateway, transport: MockTransport) ->
 async def test_send(
     gateway: Gateway,
     message: Message,
-    message_schema: MessageSchema,
     transport: MockTransport,
 ) -> None:
     """Test gateway send."""
-    cmd = message.to_string(message_schema)
+    cmd = message_to_line(message)
 
     async with gateway:
         transport.writes.clear()  # The version request on connect.
@@ -341,9 +388,9 @@ async def test_send_during_wake_up(
     transport.messages.extend([wake_up, wake_up])
     write = transport.write
 
-    async def write_and_send(decoded_message: str) -> None:
+    async def write_and_send(message: Message) -> None:
         """Send new values while the first old value is written."""
-        await write(decoded_message)
+        await write(message)
         if len(transport.writes) == 1:
             await gateway.send(Message(0, 0, 1, 0, 0, "21.0"))
             await gateway.send(Message(0, 1, 1, 0, 0, "21.0"))
@@ -387,12 +434,18 @@ async def test_send_after_restart(
 
 
 @pytest.mark.usefixtures("child")
+@pytest.mark.parametrize(
+    "message_to_send",
+    [Message(0, 0, 1, 0, 999, "20.0"), Message(0, 0, 1, 0, 0, "20.0\n0;0;1;0;0;21.0")],
+    ids=["message type", "line break"],
+)
 @pytest.mark.parametrize("sleeping", [False, True])
 @pytest.mark.parametrize(
     ("message_schema", "wake_up"), WAKE_UP_MESSAGES, indirect=["message_schema"]
 )
 async def test_send_invalid_message(
     gateway: Gateway,
+    message_to_send: Message,
     node: Node,
     sleeping: bool,
     transport: MockTransport,
@@ -402,7 +455,7 @@ async def test_send_invalid_message(
     node.sleeping = sleeping
 
     with pytest.raises(InvalidMessageError):
-        await gateway.send(Message(0, 0, 1, 0, 999, "20.0"))
+        await gateway.send(message_to_send)
 
     transport.messages.append(wake_up)
     await anext(gateway.listen())
@@ -430,7 +483,7 @@ async def test_listen_all_message_types(
         Message(1, child_id, command, 0, message_type, protocol.version)
         for message_type in sorted(protocol.get_message_types(command))
     ]
-    transport.messages.extend(message.to_string(message_schema) for message in messages)
+    transport.messages.extend(message_to_line(message) for message in messages)
     listener = gateway.listen()
 
     assert [await anext(listener) for _ in messages] == messages
@@ -459,21 +512,20 @@ async def test_missing_node_unset_protocol_version(
 @pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
 async def test_unset_protocol_version(
     message: Message,
-    message_schema: MessageSchema,
     node: Node,
     transport: MockTransport,
 ) -> None:
     """Test gateway listen."""
     gateway = Gateway(transport)
     gateway.nodes[0] = node
-    cmd = message.to_string(message_schema)
+    cmd = message_to_line(message)
 
     async with gateway:
         msg = await anext(gateway.listen())
 
-    assert msg.to_string(message_schema) == cmd
+    assert message_to_line(msg) == cmd
     # The version is requested on connect and again after the message.
-    version_request = Message(0, 255, 3, 0, 2, "").to_string(message_schema)
+    version_request = message_to_line(Message(0, 255, 3, 0, 2, ""))
     assert transport.writes == [version_request] * 2
 
 
