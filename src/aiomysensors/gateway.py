@@ -39,13 +39,9 @@ class Gateway:
         if self.config.persistence_file:
             self.persistence = Persistence(self.nodes, self.config.persistence_file)
         self.transport = transport
-        protocol = self._protocol = get_protocol(
-            self.config.protocol_version or DEFAULT_PROTOCOL_VERSION
-        )
-        message_buffer = self._message_buffer = MessageBuffer()
-        message_schema = self._message_schema = MessageSchema(protocol)
-        self._incoming_message_handler = protocol.incoming_message_handler(
-            self, message_buffer, message_schema
+        self._message_buffer = MessageBuffer()
+        self._set_protocol(
+            get_protocol(self.config.protocol_version or DEFAULT_PROTOCOL_VERSION)
         )
         self._protocol_version: str | None = None
         self._persistence_loaded = False
@@ -66,10 +62,16 @@ class Gateway:
         # Get the protocol first, to not change any state if the version is invalid.
         protocol = get_protocol(value)
         self._protocol_version = value
+        # The version is reported on each connect, most often with no change.
+        if protocol is not self._protocol:
+            self._set_protocol(protocol)
+
+    def _set_protocol(self, protocol: ProtocolSpec) -> None:
+        """Set the protocol, and the message schema and handler for it."""
         self._protocol = protocol
-        message_schema = self._message_schema = MessageSchema(protocol)
+        self._message_schema = MessageSchema(protocol)
         self._incoming_message_handler = protocol.incoming_message_handler(
-            self, self._message_buffer, message_schema
+            self, self._message_buffer, self._message_schema
         )
 
     async def listen(self) -> AsyncGenerator[Message]:
@@ -99,8 +101,8 @@ class Gateway:
     async def _handle_message(self, decoded_message: str) -> Message:
         """Parse and handle a received message."""
         message = Message.from_string(decoded_message, self._message_schema)
-        message_handler = self._incoming_message_handler.get_message_handler(message)
-        return await message_handler(message)
+        await self._incoming_message_handler.handle(message)
+        return message
 
     async def send(self, message: Message) -> None:
         """Send a message.

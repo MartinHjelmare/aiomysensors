@@ -3,21 +3,35 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from aiomysensors.model.const import Command
+from aiomysensors.exceptions import MissingChildError, MissingNodeError
+from aiomysensors.model.const import SYSTEM_CHILD_ID, Command, Internal
+from aiomysensors.model.message import Message, MessageSchema
 
 if TYPE_CHECKING:
     from aiomysensors.gateway import Gateway, MessageBuffer
-    from aiomysensors.model.message import Message, MessageSchema
 
 LOGGER = logging.getLogger(__package__)
 
+type MessageHandler = Callable[[Message], Awaitable[None]]
 
-class MessageHandlerBase:
-    """Represent a base class for message handlers."""
+# Don't request the protocol version after these internal messages.
+NO_VERSION_REQUEST_TYPES = frozenset(
+    {
+        Internal.I_LOG_MESSAGE,
+        Internal.I_GATEWAY_READY,
+        # Don't answer an invalid version with a new request,
+        # to avoid an endless loop.
+        Internal.I_VERSION,
+    }
+)
+
+
+class IncomingMessageHandlerBase:
+    """Represent a handler for incoming messages."""
 
     def __init__(
         self,
@@ -29,63 +43,75 @@ class MessageHandlerBase:
         self._gateway = gateway
         self._message_buffer = message_buffer
         self._message_schema = message_schema
+        self._command_handlers: dict[int, MessageHandler] = {
+            Command.presentation: self.handle_presentation,
+            Command.set: self.handle_set,
+            Command.req: self.handle_req,
+            Command.internal: self.handle_internal,
+            Command.stream: self.handle_stream,
+        }
+        self._internal_handlers = self._get_internal_handlers()
 
-    def get_message_handler(
-        self,
-        message: Message,
-    ) -> Callable[[Message], Coroutine[Any, Any, Message]]:
-        """Return the message handler for the command of the message."""
-        command = Command(message.command)
-        message_handler: Callable[
-            [Message],
-            Coroutine[Any, Any, Message],
-        ] = getattr(self, f"handle_{command.name}")
-        return message_handler
+    def _get_internal_handlers(self) -> dict[int, MessageHandler]:
+        """Return the handler for each internal message type.
+
+        An internal message without a handler needs no special handling.
+        """
+        return {}
+
+    async def handle(self, message: Message) -> None:
+        """Process a message and send the answers to it."""
+        try:
+            await self._handle_command(message)
+        except (MissingNodeError, MissingChildError):
+            await self._handle_missing_node_child(message)
+            raise
+
+    async def _handle_command(self, message: Message) -> None:
+        """Process a message, and request the protocol version if it is not known."""
+        try:
+            await self._command_handlers[message.command](message)
+        finally:
+            if self._gateway.protocol_version is None and (
+                message.command != Command.internal
+                or message.message_type not in NO_VERSION_REQUEST_TYPES
+            ):
+                await self.request_protocol_version()
+
+    async def request_protocol_version(self) -> None:
+        """Request the protocol version from the gateway."""
+        version_message = Message(
+            child_id=SYSTEM_CHILD_ID,
+            command=Command.internal,
+            message_type=Internal.I_VERSION,
+        )
+        await self._write(version_message)
+
+    async def handle_internal(self, message: Message) -> None:
+        """Process an internal message."""
+        if message_handler := self._internal_handlers.get(message.message_type):
+            await message_handler(message)
+
+    @abstractmethod
+    async def handle_presentation(self, message: Message) -> None:
+        """Process a presentation message."""
+
+    @abstractmethod
+    async def handle_set(self, message: Message) -> None:
+        """Process a set message."""
+
+    @abstractmethod
+    async def handle_req(self, message: Message) -> None:
+        """Process a req message."""
+
+    @abstractmethod
+    async def handle_stream(self, message: Message) -> None:
+        """Process a stream message."""
+
+    async def _handle_missing_node_child(self, message: Message) -> None:
+        """Handle a message from a node or child that is not known."""
 
     async def _write(self, message: Message) -> None:
         """Write a message to the transport, also when the node is sleeping."""
         LOGGER.debug("Sending: %s", message)
         await self._gateway.transport.write(message.to_string(self._message_schema))
-
-
-class IncomingMessageHandlerBase(MessageHandlerBase):
-    """Represent a handler for incoming messages."""
-
-    @abstractmethod
-    async def request_protocol_version(self) -> None:
-        """Request the protocol version from the gateway."""
-
-    @abstractmethod
-    async def handle_presentation(
-        self,
-        message: Message,
-    ) -> Message:
-        """Process a presentation message."""
-
-    @abstractmethod
-    async def handle_set(
-        self,
-        message: Message,
-    ) -> Message:
-        """Process a set message."""
-
-    @abstractmethod
-    async def handle_req(
-        self,
-        message: Message,
-    ) -> Message:
-        """Process a req message."""
-
-    @abstractmethod
-    async def handle_internal(
-        self,
-        message: Message,
-    ) -> Message:
-        """Process an internal message."""
-
-    @abstractmethod
-    async def handle_stream(
-        self,
-        message: Message,
-    ) -> Message:
-        """Process a stream message."""
