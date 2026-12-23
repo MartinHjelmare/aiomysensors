@@ -2,6 +2,23 @@
 
 <!-- version list -->
 
+## v0.25.0 (2026-12-23)
+
+### Refactoring
+
+- Exchange messages with the transport in place of lines
+  ([#607](https://github.com/MartinHjelmare/aiomysensors/pull/607),
+  [`d22b5e3`](https://github.com/MartinHjelmare/aiomysensors/commit/d22b5e3c92e2495a071efe9350baa4ce1a30a683))
+
+### Breaking Changes
+
+- `Transport.read` returns a `Message` and `Transport.write` takes a `Message`, in place of a line
+  of text. `Message.from_string` and `Message.to_string` are removed: use `MessageSchema.validate`,
+  `Message.from_fields`, and `line_to_message` and `message_to_line` in `aiomysensors.transport`. A
+  payload with a line break is not valid: `Gateway.send` raises `InvalidMessageError`, and a
+  received one is skipped. A payload that is not a `str` raises `TypeError` from `Gateway.send`.
+
+
 ## v0.24.0 (2026-12-23)
 
 ### Refactoring
