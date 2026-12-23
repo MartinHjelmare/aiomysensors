@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v0.20.0 (2026-12-23)
+
+### Features
+
+- Keep listen running on message errors
+  ([#602](https://github.com/MartinHjelmare/aiomysensors/pull/602),
+  [`6d12afd`](https://github.com/MartinHjelmare/aiomysensors/commit/6d12afdce171233e266298d8e57a8770490a38a6))
+
+- Request protocol version on connect and repeat presentation request
+  ([#601](https://github.com/MartinHjelmare/aiomysensors/pull/601),
+  [`6027d0f`](https://github.com/MartinHjelmare/aiomysensors/commit/6027d0fdb081c33b34a6843292103aaae4da64ff))
+
+### Breaking Changes
+
+- Gateway.listen no longer raises MissingNodeError, MissingChildError, InvalidMessageError,
+  TooManyNodesError or TransportReadError. It logs the error and reads the next message. listen only
+  ends when the transport fails.
+
+
 ## v0.19.0 (2026-12-23)
 
 ### Bug Fixes
