@@ -21,9 +21,6 @@ from .protocol_15 import (  # noqa: F401
 from .protocol_15 import (
     IncomingMessageHandler as IncomingMessageHandler15,
 )
-from .protocol_15 import (
-    OutgoingMessageHandler as OutgoingMessageHandler15,
-)
 
 VERSION = "2.0"
 
@@ -48,20 +45,16 @@ def handle_missing_node_child[IncomingMessageHandlerT: IncomingMessageHandler](
         try:
             message = await func(self, message)
         except (MissingNodeError, MissingChildError):
-            presentation_message = Message(
-                node_id=message.node_id,
-                child_id=SYSTEM_CHILD_ID,
-                command=Command.internal,
-                message_type=Internal.I_PRESENTATION,
-            )
-            if (
-                presentation_message.node_id,
-                presentation_message.child_id,
-                presentation_message.message_type,
-            ) not in self._message_buffer.internal_messages:
-                await self._gateway.send(presentation_message, message_buffer=False)
-            # Buffer one message to avoid spamming gateway.
-            await self._gateway.send(presentation_message, message_buffer=True)
+            # Only request one presentation to avoid spamming gateway.
+            if message.node_id not in self._message_buffer.presentation_requests:
+                presentation_message = Message(
+                    node_id=message.node_id,
+                    child_id=SYSTEM_CHILD_ID,
+                    command=Command.internal,
+                    message_type=Internal.I_PRESENTATION,
+                )
+                await self._write(presentation_message)
+                self._message_buffer.presentation_requests.add(message.node_id)
 
             raise
 
@@ -78,15 +71,14 @@ class IncomingMessageHandler(IncomingMessageHandler15):
         message: Message,
     ) -> Message:
         """Process the sleep buffer and send it to the woken node."""
-        node_messages = {
-            key: buffer_message
-            for key, buffer_message in self._message_buffer.set_messages.items()
-            if buffer_message.node_id == message.node_id
-        }
-        for key, buffer_message in node_messages.items():
-            await self._gateway.send(buffer_message, message_buffer=False)
-            # clear the sleep buffer for this node
-            self._message_buffer.set_messages.pop(key)
+        sleep_messages = self._message_buffer.sleep_messages
+        node_keys = [key for key in sleep_messages if key[0] == message.node_id]
+        for key in node_keys:
+            # A new message can replace the message in the buffer during a write.
+            buffer_message = sleep_messages[key]
+            await self._write(buffer_message)
+            if sleep_messages[key] is buffer_message:
+                sleep_messages.pop(key)
 
         return message
 
@@ -96,13 +88,8 @@ class IncomingMessageHandler(IncomingMessageHandler15):
         message: Message,
     ) -> Message:
         """Process a presentation message."""
-        key = (
-            message.node_id,
-            message.child_id,
-            Internal.I_PRESENTATION,
-        )
-        if key in self._message_buffer.internal_messages:
-            self._message_buffer.internal_messages.pop(key)
+        if message.child_id == SYSTEM_CHILD_ID:
+            self._message_buffer.presentation_requests.discard(message.node_id)
         return await super().handle_presentation(message)
 
     @handle_missing_node_child
@@ -164,7 +151,7 @@ class IncomingMessageHandler(IncomingMessageHandler15):
             command=message.command,
             message_type=Internal.I_DISCOVER,
         )
-        await self._gateway.send(discover_message, message_buffer=False)
+        await self._write(discover_message)
         return message
 
     @handle_missing_node_child
@@ -191,10 +178,6 @@ class IncomingMessageHandler(IncomingMessageHandler15):
         node.sleeping = True
 
         return await self._handle_sleep_buffer(message)
-
-
-class OutgoingMessageHandler(OutgoingMessageHandler15):
-    """Represent a handler for outgoing messages."""
 
 
 class Presentation(IntEnum):

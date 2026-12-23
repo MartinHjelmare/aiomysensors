@@ -72,6 +72,31 @@ if __name__ == "__main__":
         pass
 ```
 
+### Send messages
+
+Use `send` to send a message, for example to turn on a light:
+
+```py
+from aiomysensors.model.message import Message
+from aiomysensors.model.protocol.protocol_22 import Command, SetReq
+
+await gateway.send(
+    Message(
+        node_id=1,
+        child_id=0,
+        command=Command.set,
+        message_type=SetReq.V_STATUS,
+        payload="1",
+    )
+)
+```
+
+The value in `gateway.nodes` does not change until the node reports the new value. Set `ack=1` in the message to request that the node sends the message back, which also updates the value.
+
+If the node is sleeping, the message is sent when the node wakes up.
+
+Messages are validated against protocol version 1.4 until the gateway has reported its version. Wait until `gateway.protocol_version` is set before you send a message type that is newer than that.
+
 ## Command Line Interface
 
 There's a CLI for testing purposes. It needs the `cli` extra, which also installs the MQTT client that the CLI uses:

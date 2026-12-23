@@ -15,19 +15,12 @@ from .protocol_20 import (  # noqa: F401
 from .protocol_20 import (
     IncomingMessageHandler as IncomingMessageHandler20,
 )
-from .protocol_20 import (
-    OutgoingMessageHandler as OutgoingMessageHandler20,
-)
 
 VERSION = "2.1"
 
 
 class IncomingMessageHandler(IncomingMessageHandler20):
     """Represent a message handler."""
-
-
-class OutgoingMessageHandler(OutgoingMessageHandler20):
-    """Represent a handler for outgoing messages."""
 
 
 class Internal(IntEnum):

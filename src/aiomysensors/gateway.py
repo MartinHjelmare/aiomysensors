@@ -38,9 +38,6 @@ class Gateway:
         self._incoming_message_handler = protocol.IncomingMessageHandler(
             self, message_buffer, message_schema
         )
-        self._outgoing_message_handler = protocol.OutgoingMessageHandler(
-            self, message_buffer, message_schema
-        )
         self._protocol_version: str | None = None
 
     @property
@@ -64,9 +61,6 @@ class Gateway:
         self._incoming_message_handler = protocol.IncomingMessageHandler(
             self, self._message_buffer, message_schema
         )
-        self._outgoing_message_handler = protocol.OutgoingMessageHandler(
-            self, self._message_buffer, message_schema
-        )
 
     async def listen(self) -> AsyncGenerator[Message]:
         """Listen and yield a message."""
@@ -80,18 +74,31 @@ class Gateway:
 
             yield message
 
-    async def send(self, message: Message, *, message_buffer: bool = True) -> None:
-        """Send a message."""
-        LOGGER.debug("Sending: %s", message)
-        if message_buffer:
-            message_handler = self._outgoing_message_handler.get_message_handler(
-                self.protocol, message
-            )
-            await message_handler(message)
-            return
+    async def send(self, message: Message) -> None:
+        """Send a message.
 
+        A message for a sleeping node is sent when the node wakes up.
+        """
+        # Validate first, to not keep an invalid message for a sleeping node.
         decoded_message = message.to_string(self._message_schema)
 
+        sleep_messages = self._message_buffer.sleep_messages
+        key = (
+            message.node_id,
+            message.child_id,
+            message.command,
+            message.message_type,
+        )
+        node = self.nodes.get(message.node_id)
+        if node and node.sleeping:
+            LOGGER.debug("Waiting for the node to wake up to send: %s", message)
+            sleep_messages[key] = message
+            return
+
+        # An old message can wait if the node was sleeping before it restarted.
+        sleep_messages.pop(key, None)
+
+        LOGGER.debug("Sending: %s", message)
         await self.transport.write(decoded_message)
 
     async def __aenter__(self) -> Self:
@@ -127,7 +134,13 @@ class Config:
 
 @dataclass
 class MessageBuffer:
-    """Represent a sleep message buffer."""
+    """Represent a message buffer.
 
-    internal_messages: dict[tuple[int, int, int], Message] = field(default_factory=dict)
-    set_messages: dict[tuple[int, int, int], Message] = field(default_factory=dict)
+    presentation_requests holds the ids of the nodes that were asked to present.
+    sleep_messages holds the messages that wait for a sleeping node to wake up.
+    """
+
+    presentation_requests: set[int] = field(default_factory=set)
+    sleep_messages: dict[tuple[int, int, int, int], Message] = field(
+        default_factory=dict
+    )

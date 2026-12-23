@@ -5,12 +5,15 @@ from __future__ import annotations
 from abc import abstractmethod
 from collections.abc import Callable, Coroutine
 from enum import IntEnum
+import logging
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from aiomysensors.gateway import Gateway, MessageBuffer
     from aiomysensors.model.message import Message, MessageSchema
     from aiomysensors.model.protocol import ProtocolType
+
+LOGGER = logging.getLogger(__package__)
 
 
 class MessageHandlerBase:
@@ -39,6 +42,11 @@ class MessageHandlerBase:
             Coroutine[Any, Any, Message],
         ] = getattr(self, f"handle_{command.name}")
         return message_handler
+
+    async def _write(self, message: Message) -> None:
+        """Write a message to the transport, also when the node is sleeping."""
+        LOGGER.debug("Sending: %s", message)
+        await self._gateway.transport.write(message.to_string(self._message_schema))
 
 
 class IncomingMessageHandlerBase(MessageHandlerBase):
@@ -78,33 +86,3 @@ class IncomingMessageHandlerBase(MessageHandlerBase):
         message: Message,
     ) -> Message:
         """Process a stream message."""
-
-
-class OutgoingMessageHandlerBase(MessageHandlerBase):
-    """Represent a handler for outgoing messages."""
-
-    async def handle_set(
-        self,
-        message: Message,
-    ) -> None:
-        """Process outgoing set messages."""
-        node = self._gateway.nodes.get(message.node_id)
-        if node and node.sleeping:
-            self._message_buffer.set_messages[
-                (message.node_id, message.child_id, message.message_type)
-            ] = message
-
-            return
-
-        decoded_message = message.to_string(self._message_schema)
-
-        await self._gateway.transport.write(decoded_message)
-
-    async def handle_internal(
-        self,
-        message: Message,
-    ) -> None:
-        """Process outgoing internal messages."""
-        self._message_buffer.internal_messages[
-            (message.node_id, message.child_id, message.message_type)
-        ] = message

@@ -24,7 +24,7 @@ from aiomysensors.model.const import (
 from aiomysensors.model.message import Message
 from aiomysensors.model.node import Node, clamp_battery_level
 
-from .message_handler import IncomingMessageHandlerBase, OutgoingMessageHandlerBase
+from .message_handler import IncomingMessageHandlerBase
 
 VERSION = "1.4"
 
@@ -64,7 +64,7 @@ def handle_missing_protocol_version[IncomingMessageHandlerT: IncomingMessageHand
                     command=Command.internal,
                     message_type=Internal.I_VERSION,
                 )
-                await self._gateway.send(version_message, message_buffer=False)
+                await self._write(version_message)
 
         return message
 
@@ -155,7 +155,7 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
                 message_type=Internal.I_REBOOT,
                 payload="",
             )
-            await self._gateway.send(reboot_message, message_buffer=False)
+            await self._write(reboot_message)
 
         return message
 
@@ -185,7 +185,7 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
                 message_type=message.message_type,
                 payload=value,
             )
-            await self._gateway.send(set_message, message_buffer=False)
+            await self._write(set_message)
 
         return message
 
@@ -258,7 +258,7 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
             message_type=Internal.I_ID_RESPONSE,
             payload=str(next_id),
         )
-        await self._gateway.send(id_response_message, message_buffer=False)
+        await self._write(id_response_message)
 
         return message
 
@@ -274,7 +274,7 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
             message_type=message.message_type,
             payload="M" if self._gateway.config.metric else "I",
         )
-        await self._gateway.send(config_message, message_buffer=False)
+        await self._write(config_message)
         return message
 
     async def handle_i_time(
@@ -289,7 +289,7 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
             message_type=message.message_type,
             payload=str(calendar.timegm(time.localtime())),
         )
-        await self._gateway.send(time_message, message_buffer=False)
+        await self._write(time_message)
         return message
 
     async def handle_i_battery_level(
@@ -334,10 +334,6 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
 
         self._gateway.nodes[message.node_id].sketch_version = message.payload
         return message
-
-
-class OutgoingMessageHandler(OutgoingMessageHandlerBase):
-    """Represent a handler for outgoing messages."""
 
 
 class Command(IntEnum):
