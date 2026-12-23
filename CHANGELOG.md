@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.21.0 (2026-12-23)
+
+### Refactoring
+
+- Use one set of protocol enums and a spec for each version
+  ([#603](https://github.com/MartinHjelmare/aiomysensors/pull/603),
+  [`5a1a22d`](https://github.com/MartinHjelmare/aiomysensors/commit/5a1a22d4988bf5ca3ae2cd4da4dc56f6736f2317))
+
+### Breaking Changes
+
+- The enums Command, Presentation, SetReq, Internal and Stream moved to aiomysensors.model.const,
+  and Gateway.protocol is a ProtocolSpec.
+
+
 ## v0.20.0 (2026-12-23)
 
 ### Features
