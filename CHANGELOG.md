@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v0.18.0 (2026-12-23)
+
+### Features
+
+- Send internal messages and keep all messages for sleeping nodes
+  ([#600](https://github.com/MartinHjelmare/aiomysensors/pull/600),
+  [`8468b05`](https://github.com/MartinHjelmare/aiomysensors/commit/8468b05870f73d6ce459c3e49ca13dacbf441007))
+
+### Breaking Changes
+
+- Gateway.send has no message_buffer argument, and the OutgoingMessageHandler classes are removed.
+
+
 ## v0.17.0 (2026-12-22)
 
 ### Bug Fixes
