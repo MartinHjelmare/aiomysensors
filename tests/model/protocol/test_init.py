@@ -36,7 +36,9 @@ def test_get_protocol(protocol_version: str, expected_version: str) -> None:
     assert expected_version == protocol.version
 
 
-@pytest.mark.parametrize("protocol_version", ["", "2", "2.2-beta", "abc", "2.x"])
+@pytest.mark.parametrize(
+    "protocol_version", ["", "2", "2.2-beta", "abc", "2.x", "-2.2", "2.-2", "2.2\n"]
+)
 def test_get_protocol_invalid_version(protocol_version: str) -> None:
     """Test get protocol with an invalid version."""
     with pytest.raises(ValueError, match="Invalid protocol version"):

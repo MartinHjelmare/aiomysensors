@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from functools import cache
-
-from awesomeversion import AwesomeVersion
+import re
 
 from aiomysensors.model.const import DEFAULT_PROTOCOL_VERSION
 
@@ -25,6 +23,9 @@ __all__ = [
     "get_protocol",
 ]
 
+# The major and minor number, and optionally more after a dot.
+VERSION_PATTERN = re.compile(r"(\d+)\.(\d+)(\..*)?", re.ASCII)
+
 PROTOCOL_VERSIONS = {
     protocol.version: protocol
     for protocol in (
@@ -38,7 +39,6 @@ PROTOCOL_VERSIONS = {
 }
 
 
-@cache
 def get_protocol(protocol_version: str) -> ProtocolSpec:
     """Return the protocol specification for the protocol_version.
 
@@ -57,8 +57,7 @@ def get_protocol(protocol_version: str) -> ProtocolSpec:
 
 def _get_major_minor(protocol_version: str) -> tuple[int, int]:
     """Return the major and minor number, the patch number is not significant."""
-    version = AwesomeVersion(protocol_version)
-    major, minor = version.major, version.minor
-    if major is None or minor is None:
+    match = VERSION_PATTERN.fullmatch(protocol_version)
+    if match is None:
         raise ValueError(f"Invalid protocol version: {protocol_version!r}")
-    return int(major), int(minor)
+    return int(match[1]), int(match[2])
