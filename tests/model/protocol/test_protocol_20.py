@@ -391,7 +391,7 @@ async def test_missing_node(
     transport.writes.clear()
 
     # Receive a presentation of the node.
-    presentation_command = f"1;255;0;0;17;{protocol.VERSION}\n"
+    presentation_command = f"1;255;0;0;17;{protocol.version}\n"
     transport.messages.append(presentation_command)
 
     msg = await anext(gateway.listen())

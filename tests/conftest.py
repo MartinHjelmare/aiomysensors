@@ -73,7 +73,7 @@ def gateway_fixture(message_schema: MessageSchema, transport: MockTransport) -> 
     """Mock a gateway."""
     gateway = Gateway(transport)
     protocol = message_schema.protocol
-    gateway.protocol_version = protocol.VERSION
+    gateway.protocol_version = protocol.version
     return gateway
 
 

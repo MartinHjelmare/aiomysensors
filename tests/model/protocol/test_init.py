@@ -31,7 +31,7 @@ def test_get_protocol(protocol_version: str, expected_version: str) -> None:
     """Test get protocol."""
     protocol = get_protocol(protocol_version)
 
-    assert expected_version == protocol.VERSION
+    assert expected_version == protocol.version
 
 
 @pytest.mark.parametrize("protocol_version", ["", "2", "2.2-beta", "abc", "2.x"])

@@ -15,6 +15,7 @@ from aiomysensors.exceptions import (
     TransportReadError,
 )
 from aiomysensors.gateway import Config, Gateway
+from aiomysensors.model.const import Presentation, SetReq
 from aiomysensors.model.message import Message, MessageSchema
 from aiomysensors.model.node import Node
 from aiomysensors.model.protocol import PROTOCOL_VERSIONS
@@ -42,6 +43,38 @@ async def test_listen(
         msg = await anext(gateway.listen())
 
     assert msg.to_string(message_schema) == cmd
+
+
+@pytest.mark.parametrize(
+    ("message_schema", "child_type", "value_type", "values"),
+    [
+        ("1.4", Presentation.S_IR, SetReq.V_IR_SEND, {SetReq.V_IR_SEND: "1"}),
+        ("1.4", Presentation.S_TEMP, SetReq.V_CURRENT, {}),
+        ("1.5", Presentation.S_TEMP, SetReq.V_UNIT_PREFIX, {SetReq.V_UNIT_PREFIX: "1"}),
+        ("1.5", Presentation.S_IR, SetReq.V_UNIT_PREFIX, {}),
+        ("2.0", Presentation.S_IR, SetReq.V_IR_RECORD, {SetReq.V_IR_RECORD: "1"}),
+        ("2.0", Presentation.S_TEMP, SetReq.V_IR_RECORD, {}),
+    ],
+    indirect=["message_schema"],
+)
+async def test_listen_child_value_types(
+    gateway: Gateway,
+    node: Node,
+    transport: MockTransport,
+    child_type: int,
+    value_type: int,
+    values: dict[int, str],
+) -> None:
+    """Test that a child only stores the value types of its type and version."""
+    node.add_child(1, child_type)
+    transport.messages.extend([f"0;1;1;0;{int(value_type)};1\n", "0;255;3;0;9;end\n"])
+
+    async with gateway:
+        async for message in gateway.listen():
+            if message.payload == "end":
+                break
+
+    assert node.children[1].values == values
 
 
 @pytest.mark.usefixtures("node", "child")
@@ -371,7 +404,7 @@ async def test_config_protocol_version(transport: MockTransport) -> None:
     message = Message(1, 0, 1, 0, 47, "test")  # V_TEXT, added in 2.0
     gateway = Gateway(transport, Config(protocol_version="2.2.0"))
 
-    assert gateway.protocol.VERSION == "2.2"
+    assert gateway.protocol.version == "2.2"
     assert gateway.protocol_version is None
 
     await gateway.send(message)
@@ -381,7 +414,7 @@ async def test_config_protocol_version(transport: MockTransport) -> None:
     transport.messages.append("0;255;3;0;2;1.5.4\n")
     await anext(gateway.listen())
 
-    assert gateway.protocol.VERSION == "1.5"
+    assert gateway.protocol.version == "1.5"
     assert gateway.protocol_version == "1.5.4"
     with pytest.raises(InvalidMessageError):
         await gateway.send(message)
