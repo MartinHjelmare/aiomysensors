@@ -13,7 +13,18 @@ from aiomysensors.transport.tcp import TCPTransport
 from .helper import run_gateway
 
 cli = typer.Typer()
-logging.basicConfig(level=logging.DEBUG)
+
+
+@cli.callback()
+def main(
+    *,
+    debug: Annotated[
+        bool,
+        typer.Option("--debug", help="Show debug logs."),
+    ] = False,
+) -> None:
+    """Connect to a MySensors gateway and log the received messages."""
+    logging.basicConfig(level=logging.DEBUG if debug else logging.INFO)
 
 
 @cli.command()
