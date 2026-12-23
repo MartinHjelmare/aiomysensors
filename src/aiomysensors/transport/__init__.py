@@ -8,8 +8,29 @@ from aiomysensors.exceptions import (
     TransportFailedError,
     TransportReadError,
 )
+from aiomysensors.model.message import Message
 
+DELIMITER = ";"
 TERMINATOR = b"\n"
+
+
+def line_to_message(line: str) -> Message:
+    """Convert a line of the MySensors serial protocol to a message.
+
+    Raise InvalidMessageError if the line is not a message.
+    """
+    # Only remove the line end. The payload can have spaces and delimiters.
+    return Message.from_fields(
+        line.removesuffix("\n").removesuffix("\r").split(DELIMITER, 5)
+    )
+
+
+def message_to_line(message: Message) -> str:
+    """Convert a message to a line of the MySensors serial protocol."""
+    return (
+        f"{message.node_id};{message.child_id};{message.command};"
+        f"{message.ack};{message.message_type};{message.payload}\n"
+    )
 
 
 class Transport(ABC):
@@ -19,7 +40,8 @@ class Transport(ABC):
     TransportFailedError means that the transport can't be used anymore.
     The caller should disconnect and connect again.
     TransportReadError means that one message could not be read.
-    The caller can read again.
+    InvalidMessageError means that the received data is not a message.
+    The caller can read again after these two errors.
     """
 
     @abstractmethod
@@ -31,12 +53,15 @@ class Transport(ABC):
         """Disconnect the transport."""
 
     @abstractmethod
-    async def read(self) -> str:
-        """Return a decoded message."""
+    async def read(self) -> Message:
+        """Return a received message.
+
+        Raise InvalidMessageError if the received data is not a message.
+        """
 
     @abstractmethod
-    async def write(self, decoded_message: str) -> None:
-        """Write a decoded message to the transport."""
+    async def write(self, message: Message) -> None:
+        """Write a message to the transport."""
 
 
 class StreamTransport(Transport):
@@ -72,8 +97,8 @@ class StreamTransport(Transport):
         except OSError:
             pass
 
-    async def read(self) -> str:
-        """Return a decoded message.
+    async def read(self) -> Message:
+        """Return a received message.
 
         A line over the stream limit is discarded up to the next terminator,
         then TransportReadError is raised.
@@ -99,9 +124,11 @@ class StreamTransport(Transport):
             ) from err
 
         try:
-            return read.decode()
+            line = read.decode()
         except UnicodeDecodeError as err:
             raise TransportReadError(err, read) from err
+
+        return line_to_message(line)
 
     @staticmethod
     async def _discard_line(reader: asyncio.StreamReader, consumed: int) -> None:
@@ -121,13 +148,13 @@ class StreamTransport(Transport):
             else:
                 return
 
-    async def write(self, decoded_message: str) -> None:
-        """Write a decoded message to the transport."""
+    async def write(self, message: Message) -> None:
+        """Write a message to the transport."""
         if self.writer is None:
             raise TransportError("Not connected to stream transport.")
 
         try:
-            self.writer.write(decoded_message.encode())
+            self.writer.write(message_to_line(message).encode())
             await self.writer.drain()
         except OSError as err:
             raise TransportFailedError(

@@ -10,6 +10,7 @@ from aiomysensors.exceptions import (
     TransportError,
     TransportFailedError,
 )
+from aiomysensors.model.message import Message
 from aiomysensors.transport.serial import SerialTransport
 
 
@@ -101,7 +102,7 @@ async def test_read_write(serial: AsyncMock) -> None:
     assert serial.call_args == call(url="/test", baudrate=123456)
 
     read = await transport.read()
-    assert read == "0;0;0;0;0;test\n"
+    assert read == Message(payload="test")
 
     await transport.write(read)
     assert mock_writer.write.call_count == 1
@@ -157,7 +158,7 @@ async def test_write_failure(serial: AsyncMock) -> None:
 
     # Try writing before connected
     with pytest.raises(TransportError) as exc_info:
-        await transport.write("0;0;0;0;0;test\n")
+        await transport.write(Message(payload="test"))
 
     assert str(exc_info.value) == "Not connected to stream transport."
 

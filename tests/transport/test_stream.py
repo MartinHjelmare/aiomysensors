@@ -5,8 +5,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from aiomysensors.exceptions import TransportFailedError, TransportReadError
-from aiomysensors.transport import StreamTransport
+from aiomysensors.exceptions import (
+    InvalidMessageError,
+    TransportFailedError,
+    TransportReadError,
+)
+from aiomysensors.model.const import Command, SetReq
+from aiomysensors.model.message import Message
+from aiomysensors.transport import StreamTransport, line_to_message, message_to_line
 
 LIMIT = 16
 
@@ -34,12 +40,57 @@ async def transport_fixture() -> MockStreamTransport:
     return transport
 
 
+@pytest.mark.parametrize(
+    ("line", "payload"),
+    [
+        ("1;2;1;0;47;57\n", "57"),
+        ("1;2;1;0;47;\n", ""),
+        ("1;2;1;0;47;a;b;c\n", "a;b;c"),
+        ("1;2;1;0;47;a;b;c", "a;b;c"),
+        ("1;2;1;0;47;text with end space \n", "text with end space "),
+        ("1;2;1;0;47; \r\n", " "),
+        ("1;2;1;0;47;;\n", ";"),
+    ],
+)
+def test_line_to_message(line: str, payload: str) -> None:
+    """Test that a line is converted and that the payload is kept as it is."""
+    assert line_to_message(line) == Message(1, 2, 1, 0, 47, payload)
+
+
+@pytest.mark.parametrize(
+    ("message", "line"),
+    [
+        (Message(), "0;0;0;0;0;\n"),
+        (Message(1, 255, 3, 1, 0, "57"), "1;255;3;1;0;57\n"),
+        (Message(1, 2, 1, 0, 47, "a;b "), "1;2;1;0;47;a;b \n"),
+        (Message(1, 2, Command.set, 0, SetReq.V_TEXT, "a"), "1;2;1;0;47;a\n"),
+    ],
+)
+def test_message_to_line(message: Message, line: str) -> None:
+    """Test that a message is converted to a line, and back to the same message."""
+    assert message_to_line(message) == line
+    assert line_to_message(line) == message
+
+
+async def test_read_not_a_message(transport: MockStreamTransport) -> None:
+    """Test reading lines that are not a message."""
+    transport.stream_reader.feed_data(b"0;0;3\nx;0;3;0;14;a\n0;0;3;0;14;a\n")
+
+    with pytest.raises(InvalidMessageError):
+        await transport.read()
+
+    with pytest.raises(InvalidMessageError):
+        await transport.read()
+
+    assert await transport.read() == Message(0, 0, 3, 0, 14, "a")
+
+
 async def test_read_lines(transport: MockStreamTransport) -> None:
     """Test reading lines."""
     transport.stream_reader.feed_data(b"0;0;3;0;14;a\n1;1;1;0;47;b\n")
 
-    assert await transport.read() == "0;0;3;0;14;a\n"
-    assert await transport.read() == "1;1;1;0;47;b\n"
+    assert await transport.read() == Message(0, 0, 3, 0, 14, "a")
+    assert await transport.read() == Message(1, 1, 1, 0, 47, "b")
 
 
 async def test_read_not_utf8(transport: MockStreamTransport) -> None:
@@ -50,7 +101,7 @@ async def test_read_not_utf8(transport: MockStreamTransport) -> None:
         await transport.read()
 
     assert exc_info.value.partial_bytes == b"\xff\xfe\n"
-    assert await transport.read() == "0;0;3;0;14;a\n"
+    assert await transport.read() == Message(0, 0, 3, 0, 14, "a")
 
 
 async def test_read_line_over_limit(transport: MockStreamTransport) -> None:
@@ -60,7 +111,7 @@ async def test_read_line_over_limit(transport: MockStreamTransport) -> None:
     with pytest.raises(TransportReadError):
         await transport.read()
 
-    assert await transport.read() == "0;0;3;0;14;a\n"
+    assert await transport.read() == Message(0, 0, 3, 0, 14, "a")
 
 
 async def test_read_two_lines_over_limit(transport: MockStreamTransport) -> None:
@@ -75,7 +126,7 @@ async def test_read_two_lines_over_limit(transport: MockStreamTransport) -> None
     with pytest.raises(TransportReadError):
         await transport.read()
 
-    assert await transport.read() == "0;0;3;0;14;a\n"
+    assert await transport.read() == Message(0, 0, 3, 0, 14, "a")
 
 
 async def test_read_line_over_limit_in_parts(
@@ -98,7 +149,7 @@ async def test_read_line_over_limit_in_parts(
     with pytest.raises(TransportReadError):
         await read_task
 
-    assert await transport.read() == "0;0;3;0;14;a\n"
+    assert await transport.read() == Message(0, 0, 3, 0, 14, "a")
 
 
 async def test_read_end_of_stream(transport: MockStreamTransport) -> None:

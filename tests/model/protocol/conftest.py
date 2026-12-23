@@ -3,20 +3,20 @@
 import pytest
 
 from aiomysensors.gateway import Gateway
-from aiomysensors.model.message import Message, MessageSchema
+from aiomysensors.model.message import Message
 from aiomysensors.model.node import Node
+from aiomysensors.transport import message_to_line
 from tests.common import MockTransport
 
 
 @pytest.fixture(name="command")
 def command_fixture(
-    message_schema: MessageSchema,
     transport: MockTransport,
     request: pytest.FixtureRequest,
 ) -> str:
     """Add a MySensors command to the transport."""
     param: Message | str = request.param
-    cmd = param.to_string(message_schema) if isinstance(param, Message) else param
+    cmd = message_to_line(param) if isinstance(param, Message) else param
     transport.messages.append(cmd)
     return cmd
 

@@ -10,6 +10,7 @@ from aiomysensors.exceptions import (
     TransportError,
     TransportFailedError,
 )
+from aiomysensors.model.message import Message
 from aiomysensors.transport.tcp import TCPTransport
 
 
@@ -78,7 +79,7 @@ async def test_read_write(tcp: AsyncMock) -> None:
     assert tcp.call_args == call(host="1.1.1.1", port=9999)
 
     read = await transport.read()
-    assert read == "0;0;0;0;0;test\n"
+    assert read == Message(payload="test")
 
     await transport.write(read)
     assert mock_writer.write.call_count == 1

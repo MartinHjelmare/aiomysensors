@@ -99,6 +99,12 @@ async def run_gateway_forever(gateway: Gateway) -> None:
         await asyncio.sleep(10)
 ```
 
+### Custom transport
+
+A custom transport is a subclass of `aiomysensors.transport.Transport`. Its `read` returns a `Message` and its `write` takes a `Message`. Use `Message.from_fields` to create a message from the text fields that the transport receives: node id, child id, command, ack, message type and payload. It raises `InvalidMessageError` if the fields are not a message. `read` can let this error through, then `listen` logs it and reads again. Raise `TransportFailedError` when the connection is lost, to end `listen`.
+
+For the line format of the serial protocol, use `line_to_message` and `message_to_line` in `aiomysensors.transport`. To use another MQTT client, subclass `aiomysensors.MQTTTransport`.
+
 ### Send messages
 
 Use `send` to send a message, for example to turn on a light:
@@ -118,7 +124,7 @@ await gateway.send(
 )
 ```
 
-The enums in `aiomysensors.model.const` hold the types of all protocol versions. `send` raises `InvalidMessageError` for a type that the protocol version of the gateway does not have.
+The enums in `aiomysensors.model.const` hold the types of all protocol versions. `send` raises `InvalidMessageError` for a type that the protocol version of the gateway does not have, and for a payload with a line break.
 
 The value in `gateway.nodes` does not change until the node reports the new value. Set `ack=1` in the message to request that the node sends the message back, which also updates the value.
 

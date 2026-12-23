@@ -3,7 +3,8 @@
 from abc import abstractmethod
 import asyncio
 
-from aiomysensors.exceptions import TransportFailedError
+from aiomysensors.exceptions import InvalidMessageError, TransportFailedError
+from aiomysensors.model.message import Message
 
 from . import Transport
 
@@ -22,8 +23,8 @@ class MQTTTransport(Transport):
         self.out_prefix = out_prefix  # prefix for topics controller -> gw
         # topic structure:
         # The prefix can also have topic dividers.
-        # prefix/node/child/type/ack/subtype : payload
-        self._incoming_messages: asyncio.Queue[str | Exception] = asyncio.Queue()
+        # prefix/node_id/child_id/command/ack/message_type : payload
+        self._incoming_messages: asyncio.Queue[Message | Exception] = asyncio.Queue()
         # Connect and disconnect should not overlap.
         self._connection_lock = asyncio.Lock()
 
@@ -57,18 +58,21 @@ class MQTTTransport(Transport):
             finally:
                 self._receive_error(TransportFailedError("Transport disconnected."))
 
-    async def read(self) -> str:
-        """Return a decoded message."""
+    async def read(self) -> Message:
+        """Return a received message."""
         received = await self._incoming_messages.get()
         if isinstance(received, Exception):
             raise received
         return received
 
-    async def write(self, decoded_message: str) -> None:
-        """Write a decoded message to the transport."""
-        topic, payload, qos = self._parse_message_to_mqtt(decoded_message)
+    async def write(self, message: Message) -> None:
+        """Write a message to the transport."""
+        topic = (
+            f"{self.out_prefix}/{message.node_id}/{message.child_id}/"
+            f"{message.command}/{message.ack}/{message.message_type}"
+        )
 
-        await self._publish(topic, payload, qos)
+        await self._publish(topic, message.payload, message.ack)
 
     @abstractmethod
     async def _connect(self) -> None:
@@ -100,7 +104,15 @@ class MQTTTransport(Transport):
 
         Call this method when a message is received from the MQTT broker.
         """
-        self._incoming_messages.put_nowait(self._parse_mqtt_to_message(topic, payload))
+        # The prefix can have topic dividers too.
+        # Some publishers, for example scripts, add a line end to the payload.
+        fields = [*topic.split("/")[-5:], payload.rstrip("\r\n")]
+        try:
+            message = Message.from_fields(fields)
+        except InvalidMessageError as err:
+            self._receive_error(err)
+        else:
+            self._incoming_messages.put_nowait(message)
 
     def _receive_error(self, error: Exception) -> None:
         """Propagate an Exception raised when receiving an MQTT message.
@@ -108,30 +120,3 @@ class MQTTTransport(Transport):
         Call this method when receiving a message failed.
         """
         self._incoming_messages.put_nowait(error)
-
-    @staticmethod
-    def _parse_mqtt_to_message(topic: str, payload: str) -> str:
-        """Parse an MQTT topic and payload.
-
-        Return a decoded message.
-        """
-        # prefix/node_id/child_id/command/ack/message_type : payload
-        # The prefix can have topic dividers too.
-        topic_levels = topic.split("/")
-        without_prefix = topic_levels[-5:]
-        without_prefix.append(payload)
-
-        return ";".join(without_prefix)
-
-    def _parse_message_to_mqtt(self, decoded_message: str) -> tuple[str, str, int]:
-        """Parse a decoded message.
-
-        Return an MQTT topic, payload and qos-level as a tuple.
-        """
-        # "node_id;child_id;command;ack;message_type;payload\n"
-        partial_message, _, payload = decoded_message.rstrip().rpartition(";")
-        _, _, _, ack, _ = partial_message.split(";")
-        partial_topic = partial_message.replace(";", "/")
-
-        # prefix/node_id/child_id/command/ack/message_type : payload
-        return f"{self.out_prefix}/{partial_topic}", payload, int(ack)

@@ -5,6 +5,7 @@ Validation should be done on a protocol level, i.e. not with gateway state.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Self
 
@@ -22,7 +23,6 @@ from .const import (
 if TYPE_CHECKING:
     from .protocol import ProtocolSpec
 
-DELIMITER = ";"
 VALID_COMMANDS = frozenset(Command)
 
 
@@ -38,46 +38,31 @@ class Message:
     payload: str = ""
 
     @classmethod
-    def from_string(cls, value: str, validation_schema: MessageSchema) -> Self:
-        """Create a message from a string."""
-        # Only remove the line end. The payload can have spaces and delimiters.
-        items = value.removesuffix("\n").removesuffix("\r").split(DELIMITER, 5)
+    def from_fields(cls, fields: Sequence[str]) -> Self:
+        """Create a message from the six text fields that a transport received.
+
+        The fields are in the order of the message attributes.
+        Raise InvalidMessageError if the fields are not a message.
+        The message is not validated against a protocol version.
+        """
         try:
-            raw_node_id, raw_child_id, raw_command, raw_ack, raw_type, payload = items
+            raw_node_id, raw_child_id, raw_command, raw_ack, raw_type, payload = fields
+            node_id = int(raw_node_id)
+            child_id = int(raw_child_id)
+            command = int(raw_command)
+            ack = int(raw_ack)
+            message_type = int(raw_type)
         except ValueError as err:
             raise InvalidMessageError(
-                f"Failed to parse string {value} to message: {err}"
+                f"Failed to parse fields {fields} to message: {err}"
             ) from err
 
-        node_id = _to_int(raw_node_id, "node_id")
-        child_id = _to_int(raw_child_id, "child_id")
-        command = _to_int(raw_command, "command")
-        ack = _to_int(raw_ack, "ack")
-        message_type = _to_int(raw_type, "message")
-        validation_schema.validate_node_id(node_id)
-        validation_schema.validate_child_id(child_id, command, message_type)
-        validation_schema.validate_ack(ack)
+        if ack not in (0, 1):
+            raise InvalidMessageError(
+                f"Failed to parse fields {fields} to message: "
+                f"The ack must be either 0 or 1, got {ack}."
+            )
         return cls(node_id, child_id, command, 1 if ack else 0, message_type, payload)
-
-    def to_string(self, validation_schema: MessageSchema) -> str:
-        """Serialize the message."""
-        validation_schema.validate_node_id(self.node_id)
-        validation_schema.validate_child_id(
-            self.child_id, self.command, self.message_type
-        )
-        validation_schema.validate_ack(self.ack)
-        return (
-            f"{self.node_id};{self.child_id};{self.command};"
-            f"{self.ack};{self.message_type};{self.payload}\n"
-        )
-
-
-def _to_int(value: str, name: str) -> int:
-    """Convert a message field to an integer."""
-    try:
-        return int(value)
-    except ValueError as err:
-        raise InvalidMessageError(f"The {name} type must be an integer.") from err
 
 
 @dataclass
@@ -85,6 +70,16 @@ class MessageSchema:
     """Represent the message validation schema."""
 
     protocol: ProtocolSpec
+
+    def validate(self, message: Message) -> None:
+        """Validate a message.
+
+        Raise InvalidMessageError if the message is not valid.
+        """
+        self.validate_node_id(message.node_id)
+        self.validate_child_id(message.child_id, message.command, message.message_type)
+        self.validate_ack(message.ack)
+        self.validate_payload(message.payload)
 
     def validate_node_id(self, node_id: int) -> None:
         """Validate the node id field."""
@@ -145,4 +140,14 @@ class MessageSchema:
             raise InvalidMessageError(
                 f"The message type must one of {set(valid_message_types)} "
                 f"when command is {command}, got {message_type}.",
+            )
+
+    def validate_payload(self, payload: str) -> None:
+        """Validate a payload.
+
+        A line break ends the message on a serial or TCP connection.
+        """
+        if "\n" in payload or "\r" in payload:
+            raise InvalidMessageError(
+                f"The payload must not have a line break, got {payload!r}."
             )

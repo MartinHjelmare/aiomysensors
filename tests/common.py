@@ -11,7 +11,8 @@ from types import TracebackType
 from typing import Any
 
 from aiomysensors.exceptions import AIOMySensorsError, TransportFailedError
-from aiomysensors.transport import Transport
+from aiomysensors.model.message import Message
+from aiomysensors.transport import Transport, line_to_message, message_to_line
 
 NODE_SERIALIZED = {
     "children": {},
@@ -49,7 +50,10 @@ NODE_CHILD_SERIALIZED.update(
 
 
 class MockTransport(Transport):
-    """Represent a mock transport."""
+    """Represent a mock transport.
+
+    The messages and the writes are lines of the serial protocol.
+    """
 
     def __init__(self, messages: list[str]) -> None:
         """Set up a mock transport."""
@@ -62,18 +66,18 @@ class MockTransport(Transport):
     async def disconnect(self) -> None:
         """Disconnect the transport."""
 
-    async def read(self) -> str:
+    async def read(self) -> Message:
         """Return the received message.
 
         Raise TransportFailedError when there is no message left, as a lost connection.
         """
         if not self.messages:
             raise TransportFailedError("No message left.")
-        return self.messages.pop(0)
+        return line_to_message(self.messages.pop(0))
 
-    async def write(self, decoded_message: str) -> None:
-        """Write a decoded message to the transport."""
-        self.writes.append(decoded_message)
+    async def write(self, message: Message) -> None:
+        """Write a message to the transport."""
+        self.writes.append(message_to_line(message))
 
 
 async def wait_for(condition: Callable[[], bool]) -> None:
