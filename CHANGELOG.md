@@ -2,6 +2,22 @@
 
 <!-- version list -->
 
+## v0.19.0 (2026-12-23)
+
+### Bug Fixes
+
+- Handle MQTT disconnect, failed connect and invalid payloads
+  ([#599](https://github.com/MartinHjelmare/aiomysensors/pull/599),
+  [`f264d38`](https://github.com/MartinHjelmare/aiomysensors/commit/f264d38b8e180b774de7a6ec22e068c37e361210))
+
+### Breaking Changes
+
+- MQTTMessageType and ReceivedMessage are removed from aiomysensors.transport.mqtt.
+  MQTTClient.disconnect does nothing when the client is not connected. Before, it raised
+  RuntimeError. MQTTClient.write raises TransportError when the client is not connected. Before, it
+  raised RuntimeError.
+
+
 ## v0.18.0 (2026-12-23)
 
 ### Features
