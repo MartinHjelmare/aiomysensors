@@ -2,6 +2,22 @@
 
 <!-- version list -->
 
+## v0.22.0 (2026-12-23)
+
+### Refactoring
+
+- Make Message immutable and validate integer fields
+  ([#604](https://github.com/MartinHjelmare/aiomysensors/pull/604),
+  [`b3004ee`](https://github.com/MartinHjelmare/aiomysensors/commit/b3004ee1d56d1917a7a350288d20469e1df640a1))
+
+### Breaking Changes
+
+- `Message` is frozen, so its fields can't be changed after it is created, and it has no `to_dict`
+  and `from_dict` methods. The `MessageSchema.validate_*` methods take integers without the `raw_`
+  keywords and return `None`. `Message.to_string` and `Gateway.send` no longer convert text fields
+  to integers: a text `node_id` or `child_id` raises `TypeError`.
+
+
 ## v0.21.0 (2026-12-23)
 
 ### Refactoring
