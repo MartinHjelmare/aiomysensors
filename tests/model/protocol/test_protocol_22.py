@@ -10,7 +10,7 @@ from aiomysensors.gateway import Gateway
 from aiomysensors.model.message import Message
 from aiomysensors.model.node import Child, Node
 from aiomysensors.model.protocol import PROTOCOL_VERSIONS
-from tests.common import NODE_CHILD_SERIALIZED, MockTransport
+from tests.common import NODE_CHILD_SERIALIZED, LogsMessageError, MockTransport
 
 HEARTBEAT_PAYLOAD = "1111"
 PROTOCOL_VERSIONS_22 = list(PROTOCOL_VERSIONS)
@@ -33,7 +33,7 @@ PROTOCOL_VERSIONS_22.remove("2.1")
         ),  # heartbeat
         (
             Message(0, 255, 3, 0, 22, HEARTBEAT_PAYLOAD),  # command
-            pytest.raises(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             ["0;255;3;0;19;\n"],  # writes
         ),  # missing node
@@ -77,7 +77,7 @@ async def test_heartbeat_response(
         ),  # pre sleep notification
         (
             Message(0, 255, 3, 0, 32, "1"),  # command
-            pytest.raises(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             [Message(0, 0, 1, 0, 0, "25.0")],  # to_send
             ["0;255;3;0;19;\n", "0;0;1;0;0;25.0\n"],  # writes

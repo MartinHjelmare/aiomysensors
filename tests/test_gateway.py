@@ -1,13 +1,19 @@
 """Test the gateway."""
 
 import asyncio
+import logging
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from aiomysensors import persistence
-from aiomysensors.exceptions import InvalidMessageError, TransportError
+from aiomysensors.exceptions import (
+    InvalidMessageError,
+    TransportError,
+    TransportFailedError,
+    TransportReadError,
+)
 from aiomysensors.gateway import Config, Gateway
 from aiomysensors.model.message import Message, MessageSchema
 from aiomysensors.model.node import Node
@@ -38,15 +44,115 @@ async def test_listen(
     assert msg.to_string(message_schema) == cmd
 
 
-async def test_listen_invalid_message(
+@pytest.mark.usefixtures("node", "child")
+@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
+async def test_listen_message_errors(
+    caplog: pytest.LogCaptureFixture,
+    gateway: Gateway,
+    message_schema: MessageSchema,
+    transport: MockTransport,
+) -> None:
+    """Test that listen logs a message error and reads the next message."""
+    caplog.set_level(logging.DEBUG)
+    good_message = Message(0, 0, 1, 0, 0, "25.0")
+    transport.messages.extend(
+        [
+            "x;0;1;0;0;25.0\n",  # invalid node id
+            "1;0;1;0;0;25.0\n",  # missing node
+            "0;1;1;0;0;25.0\n",  # missing child
+            good_message.to_string(message_schema),
+        ]
+    )
+    read = transport.read
+    read_error = TransportReadError(UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad"))
+    calls = 0
+
+    async def read_with_error() -> str:
+        """Raise a read error on the first read."""
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise read_error
+        return await read()
+
+    with patch.object(transport, "read", side_effect=read_with_error):
+        message = await anext(gateway.listen())
+
+    assert message == good_message
+    assert gateway.nodes[0].children[0].values[0] == "25.0"
+    records = [
+        (level, text)
+        for name, level, text in caplog.record_tuples
+        if name == "aiomysensors"
+    ]
+    assert records == [
+        (logging.WARNING, str(read_error)),
+        (
+            logging.WARNING,
+            "Skipped message 'x;0;1;0;0;25.0\\n': The node_id type must be an integer.",
+        ),
+        (
+            logging.DEBUG,
+            "Skipped message '1;0;1;0;0;25.0\\n': Node 1 not found.",
+        ),
+        (
+            logging.DEBUG,
+            "Skipped message '0;1;1;0;0;25.0\\n': Child 1 on node 0 not found.",
+        ),
+    ]
+
+
+async def test_listen_too_many_nodes(
+    caplog: pytest.LogCaptureFixture, gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that listen logs a warning when no node id is free."""
+    for node_id in range(255):
+        gateway.nodes[node_id] = Node(
+            node_id=node_id, node_type=17, protocol_version="2.0"
+        )
+    transport.messages.append("255;255;3;0;3;\n")
+
+    with pytest.raises(TransportFailedError, match="No message left"):
+        await anext(gateway.listen())
+
+    assert caplog.record_tuples == [
+        (
+            "aiomysensors",
+            logging.WARNING,
+            (
+                "Skipped message '255;255;3;0;3;\\n': "
+                "More than 255 nodes present in network."
+            ),
+        )
+    ]
+
+
+async def test_listen_transport_failed(
     gateway: Gateway, transport: MockTransport
 ) -> None:
-    """Test gateway listen for invalid message."""
-    transport.messages.append("invalid")
+    """Test that listen ends when the transport fails."""
+    transport.messages.append("0;0;1;0;0;25.0\n")
 
-    async with gateway:
-        with pytest.raises(InvalidMessageError):
-            await anext(gateway.listen())
+    with (
+        patch.object(transport, "read", side_effect=TransportFailedError("Boom")),
+        pytest.raises(TransportFailedError, match="Boom"),
+    ):
+        await anext(gateway.listen())
+
+    assert transport.messages == ["0;0;1;0;0;25.0\n"]
+
+
+async def test_listen_write_error(gateway: Gateway, transport: MockTransport) -> None:
+    """Test that listen ends when the answer to a message can't be written."""
+    transport.messages.extend(["255;255;3;0;3;\n", "0;0;1;0;0;25.0\n"])
+
+    with (
+        patch.object(transport, "write", side_effect=TransportError("Boom")),
+        pytest.raises(TransportError, match="Boom"),
+    ):
+        await anext(gateway.listen())
+
+    assert transport.messages == ["0;0;1;0;0;25.0\n"]
 
 
 @pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
@@ -392,3 +498,53 @@ async def test_disconnect_error(
         await gateway.__aexit__(None, None, None)
 
     assert await read_saved_ids(path) == {"0"}
+
+
+async def test_enter_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, transport: MockTransport
+) -> None:
+    """Test that a gateway can connect again and keeps its nodes."""
+    monkeypatch.setattr(persistence, "SAVE_INTERVAL", 0.01)
+    path = tmp_path / "persistence.json"
+    transport.messages.append("1;255;0;0;17;2.0\n")
+    gateway = Gateway(transport, Config(persistence_file=str(path)))
+
+    async with gateway:
+        await anext(gateway.listen())
+
+    assert await read_saved_ids(path) == {"1"}
+    node = gateway.nodes[1]
+    node.reboot = True
+    transport.messages.append("2;255;0;0;17;2.0\n")
+
+    async with gateway:
+        await anext(gateway.listen())
+
+        await wait_for_saved_ids(path, {"1", "2"})
+
+    assert set(gateway.nodes) == {1, 2}
+    assert gateway.nodes[1] is node
+    assert node.reboot
+
+
+@pytest.mark.parametrize("message_schema", ["2.0"], indirect=True)
+async def test_enter_again_presentation_request(
+    gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that a node is asked to present again on a new connection."""
+    # The gateway is asked for its version on each connect.
+    writes = ["0;255;3;0;2;\n", "1;255;3;0;19;\n"]
+    transport.messages.extend(["1;0;1;0;0;25.0\n", "1;0;1;0;0;25.0\n"])
+
+    async with gateway:
+        with pytest.raises(TransportFailedError):
+            await anext(gateway.listen())
+
+    assert transport.writes == writes
+    transport.messages.append("1;0;1;0;0;25.0\n")
+
+    async with gateway:
+        with pytest.raises(TransportFailedError):
+            await anext(gateway.listen())
+
+    assert transport.writes == writes * 2

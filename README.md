@@ -72,6 +72,33 @@ if __name__ == "__main__":
         pass
 ```
 
+`listen` skips and logs an invalid message, or a message from a node or child that has not presented itself, and reads the next message. It only ends with an error when the connection fails.
+
+### Reconnect
+
+The library does not connect again by itself. To keep the gateway running, enter the gateway again after a `TransportError`. With a persistence file, the save on disconnect can also fail with a `PersistenceWriteError`, which then replaces the `TransportError`. The same gateway and transport can be used again, and `gateway.nodes` is kept.
+
+```py
+import asyncio
+
+from aiomysensors import Gateway, TransportError
+from aiomysensors.exceptions import PersistenceWriteError
+
+
+async def run_gateway_forever(gateway: Gateway) -> None:
+    """Run a gateway and connect again when the connection fails."""
+    while True:
+        try:
+            async with gateway:
+                async for message in gateway.listen():
+                    print("Message received:", message)
+        except TransportError as err:
+            print("Connection failed:", err)
+        except PersistenceWriteError as err:
+            print("Failed to save the nodes on disconnect:", err)
+        await asyncio.sleep(10)
+```
+
 ### Send messages
 
 Use `send` to send a message, for example to turn on a light:

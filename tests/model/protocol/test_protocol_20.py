@@ -16,6 +16,7 @@ from tests.common import (
     DEFAULT_NODE_CHILD_SERIALIZED,
     NODE_CHILD_SERIALIZED,
     NODE_SERIALIZED,
+    LogsMessageError,
     MockTransport,
 )
 
@@ -42,7 +43,7 @@ async def test_repeat_presentation_request(
         ):
             mock_time.monotonic.return_value = now
             transport.messages.append(set_command)
-            with pytest.raises(MissingNodeError):
+            with LogsMessageError(MissingNodeError):
                 await anext(gateway.listen())
 
             assert transport.writes == writes
@@ -54,7 +55,7 @@ async def test_repeat_presentation_request(
         for now, writes in ((179.9, [request] * 3), (180.0, [request] * 4)):
             mock_time.monotonic.return_value = now
             transport.messages.append(set_command)
-            with pytest.raises(MissingChildError):
+            with LogsMessageError(MissingChildError):
                 await anext(gateway.listen())
 
             assert transport.writes == writes
@@ -83,7 +84,7 @@ async def test_repeat_presentation_request(
         ),  # Set message, with node reboot true
         (
             Message(0, 0, 1, 0, 0, "25.0"),  # command
-            pytest.raises(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             None,  # values_after
             ["0;255;3;0;19;\n"],  # writes
@@ -91,7 +92,7 @@ async def test_repeat_presentation_request(
         ),  # Missing node
         (
             Message(0, 0, 1, 0, 0, "25.0"),  # command
-            pytest.raises(MissingChildError),  # context
+            LogsMessageError(MissingChildError),  # context
             NODE_SERIALIZED,  # node_before
             None,  # values_after
             ["0;255;3;0;19;\n"],  # writes
@@ -144,14 +145,14 @@ async def test_set(
         ),  # Req message, with missing child value
         (
             Message(0, 0, 2, 0, 0),  # command
-            pytest.raises(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             None,  # values_after
             ["0;255;3;0;19;\n"],  # writes
         ),  # Missing node
         (
             Message(0, 0, 2, 0, 0),  # command
-            pytest.raises(MissingChildError),  # context
+            LogsMessageError(MissingChildError),  # context
             NODE_SERIALIZED,  # node_before
             None,  # values_after
             ["0;255;3;0;19;\n"],  # writes
@@ -215,7 +216,7 @@ async def test_gateway_ready(
         ),  # gateway ready message
         (
             Message(0, 255, 3, 0, 21, "0"),  # command
-            pytest.raises(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             ["0;255;3;0;19;\n"],  # writes
         ),  # gateway ready message
@@ -259,7 +260,7 @@ async def test_discover_response(
         ),  # heartbeat
         (
             Message(0, 255, 3, 0, 22, "1"),  # command
-            pytest.raises(MissingNodeError),  # context
+            LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             [Message(0, 0, 1, 0, 0, "25.0")],  # to_send
             ["0;255;3;0;19;\n", "0;0;1;0;0;25.0\n"],  # writes
@@ -372,7 +373,7 @@ async def test_missing_node(
     assert not gateway.nodes
 
     # Receive command for a missing node.
-    with pytest.raises(MissingNodeError):
+    with LogsMessageError(MissingNodeError):
         await anext(gateway.listen())
 
     # Check transport messages after first command.
@@ -382,7 +383,7 @@ async def test_missing_node(
     # Receive command again.
     transport.messages.append(command)
 
-    with pytest.raises(MissingNodeError):
+    with LogsMessageError(MissingNodeError):
         await anext(gateway.listen())
 
     # Check transport messages after second command.
@@ -404,7 +405,7 @@ async def test_missing_node(
     # Receive command again.
     transport.messages.append(command)
 
-    with pytest.raises(MissingChildError):
+    with LogsMessageError(MissingChildError):
         msg = await anext(gateway.listen())
 
     # Check transport messages after third command.
