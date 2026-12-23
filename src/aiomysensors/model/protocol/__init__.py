@@ -45,13 +45,26 @@ class ProtocolType(Protocol):
 
 @cache
 def get_protocol(protocol_version: str) -> ProtocolType:
-    """Return the protocol module for the protocol_version."""
+    """Return the protocol module for the protocol_version.
+
+    Raise ValueError if the version has no major and minor number.
+    """
+    requested_version = _get_major_minor(protocol_version)
     module = next(
         (
             PROTOCOL_VERSIONS[_protocol_version]
             for _protocol_version in sorted(PROTOCOL_VERSIONS, reverse=True)
-            if AwesomeVersion(protocol_version) >= AwesomeVersion(_protocol_version)
+            if requested_version >= _get_major_minor(_protocol_version)
         ),
         protocol_14,
     )
     return cast("ProtocolType", module)
+
+
+def _get_major_minor(protocol_version: str) -> tuple[int, int]:
+    """Return the major and minor number, the patch number is not significant."""
+    version = AwesomeVersion(protocol_version)
+    major, minor = version.major, version.minor
+    if major is None or minor is None:
+        raise ValueError(f"Invalid protocol version: {protocol_version!r}")
+    return int(major), int(minor)

@@ -3,6 +3,7 @@
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DefaultContext
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -21,6 +22,39 @@ from tests.common import (
 PROTOCOL_VERSIONS_2x = list(PROTOCOL_VERSIONS)
 PROTOCOL_VERSIONS_2x.remove("1.4")
 PROTOCOL_VERSIONS_2x.remove("1.5")
+
+
+@pytest.mark.parametrize("message_schema", PROTOCOL_VERSIONS_2x, indirect=True)
+async def test_repeat_presentation_request(
+    gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that a presentation request is repeated after an interval."""
+    set_command = "1;0;1;0;0;25.0\n"
+    request = "1;255;3;0;19;\n"
+
+    with patch("aiomysensors.model.protocol.protocol_20.time") as mock_time:
+        for now, writes in (
+            (0.0, [request]),
+            (59.9, [request]),
+            (60.0, [request] * 2),
+            (119.9, [request] * 2),
+            (120.0, [request] * 3),
+        ):
+            mock_time.monotonic.return_value = now
+            transport.messages.append(set_command)
+            with pytest.raises(MissingNodeError):
+                await anext(gateway.listen())
+
+            assert transport.writes == writes
+
+        # The node presents itself, so the next request does not wait.
+        transport.messages.append("1;255;0;0;17;2.0\n")
+        await anext(gateway.listen())
+        transport.messages.append(set_command)
+        with pytest.raises(MissingChildError):
+            await anext(gateway.listen())
+
+    assert transport.writes == [request] * 4
 
 
 @pytest.mark.usefixtures("command", "node_before")

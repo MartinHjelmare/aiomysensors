@@ -254,7 +254,73 @@ async def test_unset_protocol_version(
         msg = await anext(gateway.listen())
 
     assert msg.to_string(message_schema) == cmd
-    assert transport.writes == [Message(0, 255, 3, 0, 2, "").to_string(message_schema)]
+    # The version is requested on connect and again after the message.
+    version_request = Message(0, 255, 3, 0, 2, "").to_string(message_schema)
+    assert transport.writes == [version_request] * 2
+
+
+async def test_config_protocol_version(transport: MockTransport) -> None:
+    """Test that the configured version is used until the gateway reports its own."""
+    message = Message(1, 0, 1, 0, 47, "test")  # V_TEXT, added in 2.0
+    gateway = Gateway(transport, Config(protocol_version="2.2.0"))
+
+    assert gateway.protocol.VERSION == "2.2"
+    assert gateway.protocol_version is None
+
+    await gateway.send(message)
+
+    assert transport.writes == ["1;0;1;0;47;test\n"]
+
+    transport.messages.append("0;255;3;0;2;1.5.4\n")
+    await anext(gateway.listen())
+
+    assert gateway.protocol.VERSION == "1.5"
+    assert gateway.protocol_version == "1.5.4"
+    with pytest.raises(InvalidMessageError):
+        await gateway.send(message)
+
+
+def test_config_invalid_protocol_version(transport: MockTransport) -> None:
+    """Test that an invalid configured version is refused."""
+    with pytest.raises(ValueError, match="Invalid protocol version"):
+        Gateway(transport, Config(protocol_version="abc"))
+
+
+@pytest.mark.parametrize("protocol_version", [None, "2.2"])
+async def test_request_version_on_connect(
+    protocol_version: str | None, transport: MockTransport
+) -> None:
+    """Test that the version is requested on connect until it is known."""
+    gateway = Gateway(transport, Config(protocol_version=protocol_version))
+    transport.messages.append("0;255;3;0;2;2.3.2\n")
+
+    async with gateway:
+        assert transport.writes == ["0;255;3;0;2;\n"]
+        await anext(gateway.listen())
+
+    assert gateway.protocol_version == "2.3.2"
+
+    async with gateway:
+        pass
+
+    assert transport.writes == ["0;255;3;0;2;\n"]
+
+
+async def test_request_version_error(tmp_path: Path, transport: MockTransport) -> None:
+    """Test that a failed version request disconnects and leaves no task."""
+    path = tmp_path / "persistence.json"
+    gateway = Gateway(transport, Config(persistence_file=str(path)))
+    tasks = asyncio.all_tasks()
+
+    with (
+        patch.object(transport, "write", side_effect=TransportError("Boom")),
+        patch.object(transport, "disconnect") as disconnect,
+        pytest.raises(TransportError, match="Boom"),
+    ):
+        await gateway.__aenter__()
+
+    disconnect.assert_awaited_once_with()
+    assert asyncio.all_tasks() == tasks
 
 
 async def test_persistence(

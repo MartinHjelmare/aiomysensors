@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Coroutine
 from enum import IntEnum
 from functools import wraps
+import time
 from typing import Any
 
 from aiomysensors.exceptions import MissingChildError, MissingNodeError
@@ -23,6 +24,9 @@ from .protocol_15 import (
 )
 
 VERSION = "2.0"
+
+# Seconds to wait before a node is asked again to present itself.
+PRESENTATION_REQUEST_INTERVAL = 60
 
 
 def handle_missing_node_child[IncomingMessageHandlerT: IncomingMessageHandler](
@@ -45,8 +49,14 @@ def handle_missing_node_child[IncomingMessageHandlerT: IncomingMessageHandler](
         try:
             message = await func(self, message)
         except (MissingNodeError, MissingChildError):
-            # Only request one presentation to avoid spamming gateway.
-            if message.node_id not in self._message_buffer.presentation_requests:
+            # Limit the presentation requests to avoid spamming the gateway.
+            presentation_requests = self._message_buffer.presentation_requests
+            last_request = presentation_requests.get(message.node_id)
+            now = time.monotonic()
+            if (
+                last_request is None
+                or now - last_request >= PRESENTATION_REQUEST_INTERVAL
+            ):
                 presentation_message = Message(
                     node_id=message.node_id,
                     child_id=SYSTEM_CHILD_ID,
@@ -54,7 +64,7 @@ def handle_missing_node_child[IncomingMessageHandlerT: IncomingMessageHandler](
                     message_type=Internal.I_PRESENTATION,
                 )
                 await self._write(presentation_message)
-                self._message_buffer.presentation_requests.add(message.node_id)
+                presentation_requests[message.node_id] = now
 
             raise
 
@@ -89,7 +99,7 @@ class IncomingMessageHandler(IncomingMessageHandler15):
     ) -> Message:
         """Process a presentation message."""
         if message.child_id == SYSTEM_CHILD_ID:
-            self._message_buffer.presentation_requests.discard(message.node_id)
+            self._message_buffer.presentation_requests.pop(message.node_id, None)
         return await super().handle_presentation(message)
 
     @handle_missing_node_child
