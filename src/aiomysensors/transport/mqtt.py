@@ -3,6 +3,8 @@
 from abc import abstractmethod
 import asyncio
 
+from aiomysensors.exceptions import TransportFailedError
+
 from . import Transport
 
 
@@ -45,9 +47,15 @@ class MQTTTransport(Transport):
                 raise
 
     async def disconnect(self) -> None:
-        """Disconnect the transport."""
+        """Disconnect the transport.
+
+        A read that waits for a message raises TransportFailedError.
+        """
         async with self._connection_lock:
-            await self._disconnect()
+            try:
+                await self._disconnect()
+            finally:
+                self._receive_error(TransportFailedError("Transport disconnected."))
 
     async def read(self) -> str:
         """Return a decoded message."""

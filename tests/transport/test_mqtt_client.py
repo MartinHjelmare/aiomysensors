@@ -290,6 +290,21 @@ async def test_disconnect_while_receiving(mqtt: AsyncMock) -> None:
     assert asyncio.all_tasks() == tasks_before
 
 
+async def test_disconnect_while_reading(mqtt: AsyncMock) -> None:
+    """Test that disconnect ends a read that waits for a message."""
+    mock_messages(mqtt.return_value)
+    transport = MQTTClient(HOST, PORT, IN_PREFIX, OUT_PREFIX)
+
+    await transport.connect()
+    read_task = asyncio.create_task(transport.read())
+    await asyncio.sleep(0)
+    await transport.disconnect()
+
+    async with asyncio.timeout(1):
+        with pytest.raises(TransportFailedError):
+            await read_task
+
+
 @pytest.mark.parametrize("exit_error", [None, MqttError("Boom")])
 async def test_disconnect_cancelled(
     mqtt: AsyncMock, exit_error: MqttError | None
