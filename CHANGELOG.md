@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v0.27.0 (2026-12-23)
+
+### Bug Fixes
+
+- Drop the awesomeversion dependency
+  ([#613](https://github.com/MartinHjelmare/aiomysensors/pull/613),
+  [`811e99a`](https://github.com/MartinHjelmare/aiomysensors/commit/811e99ae279be1be99b306807eb73a265dab8a2b))
+
+- Set the version only from the gateway and reuse free node ids
+  ([#612](https://github.com/MartinHjelmare/aiomysensors/pull/612),
+  [`43c53d4`](https://github.com/MartinHjelmare/aiomysensors/commit/43c53d4d627a2111be0495d2f409921c33800e49))
+
+### Features
+
+- Add the --debug option to the CLI
+  ([#614](https://github.com/MartinHjelmare/aiomysensors/pull/614),
+  [`b13182e`](https://github.com/MartinHjelmare/aiomysensors/commit/b13182e4c5cf12a6df9487f5bbfe9a344a4d2934))
+
+
 ## v0.26.1 (2026-12-23)
 
 ### Bug Fixes
