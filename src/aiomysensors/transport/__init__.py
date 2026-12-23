@@ -89,11 +89,13 @@ class StreamTransport(Transport):
 
     async def disconnect(self) -> None:
         """Disconnect the transport."""
-        if self.writer is None:
+        writer = self.writer
+        self.reader = self.writer = None
+        if writer is None:
             return
         try:
-            self.writer.close()
-            await self.writer.wait_closed()
+            writer.close()
+            await writer.wait_closed()
         except OSError:
             pass
 
@@ -103,15 +105,17 @@ class StreamTransport(Transport):
         A line over the stream limit is discarded up to the next terminator,
         then TransportReadError is raised.
         """
-        if self.reader is None:
+        # Disconnect clears self.reader, also while this method waits.
+        reader = self.reader
+        if reader is None:
             raise TransportError("Not connected to stream transport.")
 
         # The outer try also handles errors from discarding a line over the limit.
         try:
             try:
-                read = await self.reader.readuntil(TERMINATOR)
+                read = await reader.readuntil(TERMINATOR)
             except asyncio.LimitOverrunError as err:
-                await self._discard_line(self.reader, err.consumed)
+                await self._discard_line(reader, err.consumed)
                 raise TransportReadError(err) from err
         except asyncio.IncompleteReadError as err:
             raise TransportFailedError(
