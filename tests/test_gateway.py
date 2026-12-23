@@ -10,16 +10,28 @@ import pytest
 from aiomysensors import persistence
 from aiomysensors.exceptions import (
     InvalidMessageError,
+    MissingNodeError,
     TransportError,
     TransportFailedError,
     TransportReadError,
 )
 from aiomysensors.gateway import Config, Gateway
-from aiomysensors.model.const import Command, Presentation, SetReq, Stream
+from aiomysensors.model.const import (
+    STRICT_SYSTEM_COMMAND_TYPES,
+    Command,
+    Presentation,
+    SetReq,
+    Stream,
+)
 from aiomysensors.model.message import Message, MessageSchema
 from aiomysensors.model.node import Node
 from aiomysensors.model.protocol import PROTOCOL_VERSIONS
-from tests.common import MockTransport, read_saved_ids, wait_for_saved_ids
+from tests.common import (
+    LogsMessageError,
+    MockTransport,
+    read_saved_ids,
+    wait_for_saved_ids,
+)
 
 # The protocol version and the message that a sleeping node sends when it wakes up.
 WAKE_UP_MESSAGES = [
@@ -396,6 +408,51 @@ async def test_send_invalid_message(
     await anext(gateway.listen())
 
     assert not transport.writes
+
+
+@pytest.mark.parametrize("command", list(Command))
+@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
+async def test_listen_all_message_types(
+    command: Command,
+    gateway: Gateway,
+    message_schema: MessageSchema,
+    transport: MockTransport,
+) -> None:
+    """Test that each valid message from a known node and child is received."""
+    node = Node(node_id=1, node_type=17, protocol_version="2.0")
+    # A child of this type has no limit on the value types.
+    node.add_child(1, Presentation.S_ARDUINO_NODE)
+    gateway.nodes[1] = node
+    protocol = message_schema.protocol
+    child_id = 255 if command in STRICT_SYSTEM_COMMAND_TYPES else 1
+    messages = [
+        # The version is a valid payload for a version and a battery level message.
+        Message(1, child_id, command, 0, message_type, protocol.version)
+        for message_type in sorted(protocol.get_message_types(command))
+    ]
+    transport.messages.extend(message.to_string(message_schema) for message in messages)
+    listener = gateway.listen()
+
+    assert [await anext(listener) for _ in messages] == messages
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["1;0;1;0;0;20.0\n", "1;255;3;0;0;50\n"],
+    ids=["set", "battery level"],
+)
+async def test_missing_node_unset_protocol_version(
+    message: str, transport: MockTransport
+) -> None:
+    """Test the answers to an unknown node before the gateway reports its version."""
+    gateway = Gateway(transport, Config(protocol_version="2.0"))
+    transport.messages.append(message)
+
+    with LogsMessageError(MissingNodeError):
+        await anext(gateway.listen())
+
+    # First the version request, then the presentation request.
+    assert transport.writes == ["0;255;3;0;2;\n", "1;255;3;0;19;\n"]
 
 
 @pytest.mark.usefixtures("child")
