@@ -150,6 +150,8 @@ There's a CLI for testing purposes. It needs the `cli` extra, which also install
 aiomysensors --debug serial-gateway -p /dev/ttyACM0
 ```
 
+The CLI logs the messages that it receives. Use `--debug`, before the command, to also show debug logs and the log messages from the gateway.
+
 ## Credits
 
 [![Copier](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/copier-org/copier/master/img/badge/badge-grayscale-inverted-border-orange.json)](https://github.com/copier-org/copier)
