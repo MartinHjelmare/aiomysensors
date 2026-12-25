@@ -2,7 +2,6 @@
 
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DefaultContext
-from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -65,7 +64,7 @@ async def test_repeat_presentation_request(
 @pytest.mark.usefixtures("command", "node_before")
 @pytest.mark.parametrize("message_schema", PROTOCOL_VERSIONS_2x, indirect=True)
 @pytest.mark.parametrize(
-    ("command", "context", "node_before", "values_after", "writes", "node_attributes"),
+    ("command", "context", "node_before", "values_after", "writes"),
     [
         (
             Message(0, 0, 1, 0, 0, "25.0"),  # command
@@ -73,23 +72,13 @@ async def test_repeat_presentation_request(
             NODE_CHILD_SERIALIZED,  # node_before
             {0: "25.0"},  # values_after
             [],  # writes
-            {"reboot": False},  # node_attributes
         ),  # Set message
-        (
-            Message(0, 0, 1, 0, 0, "25.0"),  # command
-            DefaultContext(),  # context
-            NODE_CHILD_SERIALIZED,  # node_before
-            {0: "25.0"},  # values_after
-            ["0;255;3;0;13;\n"],  # writes
-            {"reboot": True},  # node_attributes
-        ),  # Set message, with node reboot true
         (
             Message(0, 0, 1, 0, 0, "25.0"),  # command
             LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             None,  # values_after
             ["0;255;3;0;19;\n"],  # writes
-            {"reboot": False},  # node_attributes
         ),  # Missing node
         (
             Message(0, 0, 1, 0, 0, "25.0"),  # command
@@ -97,7 +86,6 @@ async def test_repeat_presentation_request(
             NODE_SERIALIZED,  # node_before
             None,  # values_after
             ["0;255;3;0;19;\n"],  # writes
-            {"reboot": False},  # node_attributes
         ),  # Missing child
     ],
     indirect=["command", "node_before"],
@@ -106,15 +94,10 @@ async def test_set(
     context: AbstractContextManager,
     values_after: dict[int, str],
     writes: list[str],
-    node_attributes: dict[str, Any],
     gateway: Gateway,
     transport: MockTransport,
 ) -> None:
     """Test set command."""
-    for attribute, value in node_attributes.items():
-        for node in gateway.nodes.values():
-            setattr(node, attribute, value)
-
     with context:
         await anext(gateway.listen())
 

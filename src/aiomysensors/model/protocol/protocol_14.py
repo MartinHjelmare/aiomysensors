@@ -63,9 +63,8 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
                 return
             node.node_type = message.message_type
             node.protocol_version = message.payload
-            # The node is awake when it presents itself, and a reboot is done.
+            # The node is awake when it presents itself.
             node.sleeping = False
-            node.reboot = False
             return
 
         # this is a presentation of a child sensor
@@ -97,19 +96,6 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
         # child type, so the value type is not checked against the child type.
         child = self._gateway.nodes[message.node_id].children[message.child_id]
         child.set_value(message.message_type, message.payload)
-
-        # Check if reboot is true
-        if self._gateway.nodes[message.node_id].reboot:
-            # Send a reboot command.
-            reboot_message = Message(
-                node_id=message.node_id,
-                child_id=SYSTEM_CHILD_ID,
-                command=Command.internal,
-                ack=0,
-                message_type=Internal.I_REBOOT,
-                payload="",
-            )
-            await self._write(reboot_message)
 
     async def handle_req(self, message: Message) -> None:
         """Process a req message."""
