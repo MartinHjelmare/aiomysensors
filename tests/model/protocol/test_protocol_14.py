@@ -102,6 +102,134 @@ async def test_presentation_gateway_protocol_version(
     assert gateway.protocol is get_protocol(protocol_version)
 
 
+async def present_node(
+    gateway: Gateway, transport: MockTransport, messages: list[str]
+) -> None:
+    """Receive the messages of node 1, one at a time."""
+    for line in messages:
+        transport.messages.append(f"{line}\n")
+        await anext(gateway.listen())
+
+
+def node_start(protocol_version: str) -> list[str]:
+    """Return the messages that node 1 sends when it starts."""
+    return [
+        f"1;255;0;0;17;{protocol_version}",
+        "1;255;3;0;11;test node 1",
+        "1;255;3;0;12;1.0",
+        "1;1;0;0;3;relay",
+        "1;2;0;0;6;temperature",
+    ]
+
+
+@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
+async def test_node_presentation_again(
+    gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that a node keeps its data when it presents again."""
+    protocol_version = gateway.protocol.version
+    await present_node(
+        gateway,
+        transport,
+        [
+            *node_start(protocol_version),
+            "1;1;1;0;2;1",
+            "1;2;1;0;0;21.5",
+            "1;255;3;0;0;87",
+        ],
+    )
+    node_before = gateway.nodes[1].to_dict()
+
+    # The node presents again as a repeater node.
+    await present_node(gateway, transport, [f"1;255;0;0;18;{protocol_version}"])
+
+    node = gateway.nodes[1]
+    assert node.to_dict() == node_before | {"node_type": 18}
+    assert node.sketch_name == "test node 1"
+    assert node.sketch_version == "1.0"
+    assert node.battery_level == 87
+    assert node.children[1].values == {2: "1"}
+    assert node.children[2].values == {0: "21.5"}
+
+
+@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
+async def test_node_presentation_again_protocol_version(
+    gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that a node that presents again gets the new protocol version."""
+    await present_node(gateway, transport, node_start("1.5"))
+
+    await present_node(gateway, transport, ["1;255;0;0;17;2.3.2"])
+
+    node = gateway.nodes[1]
+    assert node.protocol_version == "2.3.2"
+    assert list(node.children) == [1, 2]
+
+
+@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
+async def test_node_presentation_again_sleeping_reboot(
+    gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that a node that presents again is awake and needs no reboot."""
+    protocol_version = gateway.protocol.version
+    await present_node(gateway, transport, node_start(protocol_version))
+    node = gateway.nodes[1]
+    node.sleeping = True
+    node.reboot = True
+
+    await present_node(gateway, transport, [f"1;255;0;0;17;{protocol_version}"])
+
+    assert node is gateway.nodes[1]
+    assert node.sleeping is False
+    assert node.reboot is False
+
+    transport.writes.clear()
+    await present_node(gateway, transport, ["1;1;1;0;2;1"])
+
+    # No reboot request is sent.
+    assert transport.writes == []
+
+
+@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
+async def test_child_presentation_again(
+    gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that a child that presents again with the same type keeps its values."""
+    await present_node(
+        gateway, transport, [*node_start(gateway.protocol.version), "1;1;1;0;2;1"]
+    )
+
+    await present_node(gateway, transport, ["1;1;0;0;3;new relay"])
+
+    child = gateway.nodes[1].children[1]
+    assert child.child_type == 3
+    assert child.description == "new relay"
+    assert child.values == {2: "1"}
+
+    # The node can get its last value after a restart.
+    transport.writes.clear()
+    await present_node(gateway, transport, ["1;1;2;0;2;"])
+
+    assert transport.writes == ["1;1;1;0;2;1\n"]
+
+
+@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
+async def test_child_presentation_new_type(
+    gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that a child that presents again with a new type is replaced."""
+    await present_node(
+        gateway, transport, [*node_start(gateway.protocol.version), "1;1;1;0;2;1"]
+    )
+
+    await present_node(gateway, transport, ["1;1;0;0;4;dimmer"])
+
+    child = gateway.nodes[1].children[1]
+    assert child.child_type == 4
+    assert child.description == "dimmer"
+    assert child.values == {}
+
+
 @pytest.mark.parametrize(
     "payload",
     ["abc", "", "2.x", "-1", pytest.param("2." + "9" * 5000, id="too many digits")],
@@ -150,6 +278,7 @@ async def test_invalid_gateway_protocol_version(
     gateway_protocol_version: str | None = gateway.protocol_version
     assert gateway_protocol_version == "2.2"
     assert gateway.protocol is get_protocol("2.2")
+    nodes = {node_id: node.to_dict() for node_id, node in gateway.nodes.items()}
 
     # An invalid version does not replace a known version.
     transport.messages.append(message_to_line(invalid_message))
@@ -159,6 +288,8 @@ async def test_invalid_gateway_protocol_version(
 
     assert gateway.protocol_version == "2.2"
     assert gateway.protocol is get_protocol("2.2")
+    # A known gateway node does not change either.
+    assert {node_id: node.to_dict() for node_id, node in gateway.nodes.items()} == nodes
 
 
 @pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
