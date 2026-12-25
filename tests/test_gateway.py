@@ -10,6 +10,7 @@ import pytest
 from aiomysensors import persistence
 from aiomysensors.exceptions import (
     InvalidMessageError,
+    MissingChildError,
     MissingNodeError,
     TransportError,
     TransportFailedError,
@@ -790,3 +791,125 @@ async def test_enter_again_presentation_request(
             await anext(gateway.listen())
 
     assert transport.writes == writes * 2
+
+
+@pytest.mark.usefixtures("child")
+@pytest.mark.parametrize(
+    ("message_schema", "wake_up"), WAKE_UP_MESSAGES, indirect=["message_schema"]
+)
+async def test_remove_node(
+    gateway: Gateway, node: Node, transport: MockTransport, wake_up: str
+) -> None:
+    """Test that a removed node gets no message that waited for it."""
+    node.sleeping = True
+    await gateway.send(Message(0, 0, 1, 0, 0, "20.0"))
+
+    gateway.remove_node(0)
+
+    assert 0 not in gateway.nodes
+
+    # A new node with the same id presents and wakes up.
+    transport.messages.extend(
+        [
+            f"0;255;0;0;17;{gateway.protocol_version}\n",
+            "0;0;0;0;6;test child 0\n",
+            wake_up,
+        ]
+    )
+    for _ in range(3):
+        await anext(gateway.listen())
+
+    assert not transport.writes
+
+
+@pytest.mark.parametrize(
+    "message_schema", [version for version, _ in WAKE_UP_MESSAGES], indirect=True
+)
+async def test_remove_node_presentation_request(
+    gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that a node that is removed is asked to present again."""
+    request = "1;255;3;0;19;\n"
+    transport.messages.append("1;0;1;0;0;25.0\n")
+    with LogsMessageError(MissingNodeError):
+        await anext(gateway.listen())
+
+    assert transport.writes == [request]
+
+    transport.messages.append(f"1;255;0;0;17;{gateway.protocol_version}\n")
+    await anext(gateway.listen())
+    gateway.remove_node(1)
+    transport.messages.append("1;0;1;0;0;25.0\n")
+    with LogsMessageError(MissingNodeError):
+        await anext(gateway.listen())
+
+    assert transport.writes == [request] * 2
+
+
+@pytest.mark.usefixtures("child")
+@pytest.mark.parametrize(
+    ("message_schema", "wake_up"), WAKE_UP_MESSAGES, indirect=["message_schema"]
+)
+async def test_remove_node_during_wake_up(
+    gateway: Gateway, node: Node, transport: MockTransport, wake_up: str
+) -> None:
+    """Test that a node can be removed while its messages are written."""
+    node.sleeping = True
+    node.add_child(1, 6)
+    await gateway.send(Message(0, 0, 1, 0, 0, "20.0"))
+    await gateway.send(Message(0, 1, 1, 0, 0, "20.0"))
+    transport.messages.extend([wake_up, "0;0;1;0;0;21.0\n"])
+    write = transport.write
+
+    async def write_and_remove(message: Message) -> None:
+        """Remove the node while the first message is written."""
+        await write(message)
+        if 0 in gateway.nodes:
+            gateway.remove_node(0)
+
+    with patch.object(transport, "write", side_effect=write_and_remove):
+        await anext(gateway.listen())
+
+    assert transport.writes == ["0;0;1;0;0;20.0\n"]
+
+    # Listen goes on with the next message.
+    with LogsMessageError(MissingNodeError):
+        await anext(gateway.listen())
+
+
+def test_remove_node_unknown(gateway: Gateway) -> None:
+    """Test that an unknown node can't be removed."""
+    with pytest.raises(MissingNodeError):
+        gateway.remove_node(1)
+
+
+@pytest.mark.usefixtures("child")
+@pytest.mark.parametrize(
+    ("message_schema", "wake_up"), WAKE_UP_MESSAGES, indirect=["message_schema"]
+)
+async def test_remove_child(
+    gateway: Gateway, node: Node, transport: MockTransport, wake_up: str
+) -> None:
+    """Test that a removed child gets no message that waited for it."""
+    node.sleeping = True
+    node.add_child(1, 6)
+    await gateway.send(Message(0, 0, 1, 0, 0, "20.0"))
+    await gateway.send(Message(0, 1, 1, 0, 0, "21.0"))
+
+    gateway.remove_child(0, 0)
+
+    assert list(node.children) == [1]
+
+    transport.messages.append(wake_up)
+    await anext(gateway.listen())
+
+    assert transport.writes == ["0;1;1;0;0;21.0\n"]
+
+
+@pytest.mark.usefixtures("node")
+def test_remove_child_unknown(gateway: Gateway) -> None:
+    """Test that an unknown child or a child of an unknown node can't be removed."""
+    with pytest.raises(MissingNodeError):
+        gateway.remove_child(1, 0)
+    with pytest.raises(MissingChildError):
+        gateway.remove_child(0, 0)

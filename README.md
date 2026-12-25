@@ -142,6 +142,19 @@ from aiomysensors import Config, Gateway
 gateway = Gateway(transport, Config(protocol_version="2.3"))
 ```
 
+### Remove a node
+
+The MySensors protocol has no message that removes a node or a child. Use `remove_node` or `remove_child` when a node or a child is not used any more:
+
+```py
+gateway.remove_node(1)
+gateway.remove_child(2, 0)
+```
+
+The messages that wait for a sleeping node or child are removed too. A node or a child that presents itself again is added again.
+
+A new node gets an id above the highest known id. If the node with the highest id is removed, a new node can get the same id. Make sure that the removed node does not run any more.
+
 ## Command Line Interface
 
 There's a CLI for testing purposes. It needs the `cli` extra, which also installs the MQTT client that the CLI uses:

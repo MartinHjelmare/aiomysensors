@@ -47,10 +47,12 @@ class IncomingMessageHandler(IncomingMessageHandler14):
         sleep_messages = self._message_buffer.sleep_messages
         node_keys = [key for key in sleep_messages if key[0] == message.node_id]
         for key in node_keys:
-            # A new message can replace the message in the buffer during a write.
-            buffer_message = sleep_messages[key]
+            # During a write, a new message can replace the message in the buffer,
+            # and the node or child can be removed with its messages.
+            if (buffer_message := sleep_messages.get(key)) is None:
+                continue
             await self._write(buffer_message)
-            if sleep_messages[key] is buffer_message:
+            if sleep_messages.get(key) is buffer_message:
                 sleep_messages.pop(key)
 
     async def handle_i_gateway_ready(self, message: Message) -> None:

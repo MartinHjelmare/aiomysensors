@@ -126,6 +126,28 @@ class Gateway:
         LOGGER.debug("Sending: %s", message)
         await self.transport.write(message)
 
+    def remove_node(self, node_id: int) -> None:
+        """Remove a node, and the messages that wait for it.
+
+        The node is added again if it presents itself again.
+        """
+        if node_id not in self.nodes:
+            raise MissingNodeError(node_id)
+        del self.nodes[node_id]
+        self._message_buffer.remove_messages(node_id)
+        # Ask the node to present at once if it sends a message.
+        self._message_buffer.presentation_requests.pop(node_id, None)
+
+    def remove_child(self, node_id: int, child_id: int) -> None:
+        """Remove a child, and the messages that wait for it.
+
+        The child is added again if it presents itself again.
+        """
+        if node_id not in self.nodes:
+            raise MissingNodeError(node_id)
+        self.nodes[node_id].remove_child(child_id)
+        self._message_buffer.remove_messages(node_id, child_id)
+
     async def __aenter__(self) -> Self:
         """Connect to the transport.
 
@@ -187,3 +209,9 @@ class MessageBuffer:
     sleep_messages: dict[tuple[int, int, int, int], Message] = field(
         default_factory=dict
     )
+
+    def remove_messages(self, node_id: int, child_id: int | None = None) -> None:
+        """Remove the messages that wait for a node, or for one child of it."""
+        for key in list(self.sleep_messages):
+            if key[0] == node_id and child_id in (None, key[1]):
+                del self.sleep_messages[key]
