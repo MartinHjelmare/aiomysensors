@@ -6,6 +6,7 @@ BROADCAST_ID = 255
 DEFAULT_PROTOCOL_VERSION = "1.4"
 GATEWAY_NODE_ID = 0
 MAX_NODE_ID = 254
+MAX_PAYLOAD_SIZE = 25  # The number of bytes that fit in a message
 SYSTEM_CHILD_ID = 255
 
 

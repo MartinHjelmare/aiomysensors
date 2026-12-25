@@ -108,7 +108,7 @@ class Gateway:
         A message for a sleeping node is sent when the node wakes up.
         """
         # Validate first, to not keep an invalid message for a sleeping node.
-        self._message_schema.validate(message)
+        self._message_schema.validate_to_send(message)
 
         sleep_messages = self._message_buffer.sleep_messages
         key = (

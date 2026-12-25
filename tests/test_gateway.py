@@ -516,8 +516,12 @@ async def test_send_after_restart(
 @pytest.mark.usefixtures("child")
 @pytest.mark.parametrize(
     "message_to_send",
-    [Message(0, 0, 1, 0, 999, "20.0"), Message(0, 0, 1, 0, 0, "20.0\n0;0;1;0;0;21.0")],
-    ids=["message type", "line break"],
+    [
+        Message(0, 0, 1, 0, 999, "20.0"),
+        Message(0, 0, 1, 0, 0, "20.0\n0;0;1;0;0;21.0"),
+        Message(0, 255, 4, 0, 0, "00" * 26),
+    ],
+    ids=["message type", "line break", "stream payload"],
 )
 @pytest.mark.parametrize("sleeping", [False, True])
 @pytest.mark.parametrize(
