@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v0.29.0 (2026-12-25)
+
+### Bug Fixes
+
+- Keep node data and child values when a node presents again
+  ([#618](https://github.com/MartinHjelmare/aiomysensors/pull/618),
+  [`c8888d2`](https://github.com/MartinHjelmare/aiomysensors/commit/c8888d2034bfc45c26ce8cbadba27134c4d7c525))
+
+### Breaking Changes
+
+- A node presentation no longer removes the children, the sketch name, the sketch version and the
+  battery level, and a child presentation with the same type no longer removes the values. Remove a
+  node or a child with Gateway.remove_node or Gateway.remove_child.
+
+
 ## v0.28.0 (2026-12-25)
 
 ### Features
