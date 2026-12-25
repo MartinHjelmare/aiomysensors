@@ -144,6 +144,8 @@ gateway = Gateway(transport, Config(protocol_version="2.3"))
 
 ### Remove a node
 
+A node keeps its children, sketch name, sketch version and battery level when it presents itself again. A child keeps its values when it presents itself again with the same child type. With another child type, the child is replaced and the values are removed.
+
 The MySensors protocol has no message that removes a node or a child. Use `remove_node` or `remove_child` when a node or a child is not used any more:
 
 ```py

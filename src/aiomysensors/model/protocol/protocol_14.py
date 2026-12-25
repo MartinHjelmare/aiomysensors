@@ -42,26 +42,44 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
         }
 
     async def handle_presentation(self, message: Message) -> None:
-        """Process a presentation message."""
+        """Process a presentation message.
+
+        A node presents itself at each start, when it is asked to,
+        and a gateway also at each connect. The data of a known node is kept,
+        because a presentation can be incomplete and has no end.
+        """
         if message.child_id == SYSTEM_CHILD_ID:
             # this is a presentation of a node
-            node = Node(
-                node_id=message.node_id,
-                node_type=message.message_type,
-                protocol_version=message.payload,
-            )
             if message.node_id == GATEWAY_NODE_ID:
                 # Set the gateway protocol version.
-                # Do this first, to not add the node if the version is invalid.
+                # Do this first, to not change the node if the version is invalid.
                 await self.handle_i_version(message)
-            self._gateway.nodes[node.node_id] = node
+            if (node := self._gateway.nodes.get(message.node_id)) is None:
+                self._gateway.nodes[message.node_id] = Node(
+                    node_id=message.node_id,
+                    node_type=message.message_type,
+                    protocol_version=message.payload,
+                )
+                return
+            node.node_type = message.message_type
+            node.protocol_version = message.payload
+            # The node is awake when it presents itself, and a reboot is done.
+            node.sleeping = False
+            node.reboot = False
             return
 
         # this is a presentation of a child sensor
         if message.node_id not in self._gateway.nodes:
             raise MissingNodeError(message.node_id)
 
-        self._gateway.nodes[message.node_id].add_child(
+        node = self._gateway.nodes[message.node_id]
+        child = node.children.get(message.child_id)
+        if child is not None and child.child_type == message.message_type:
+            # Keep the values. The values of another child type are not used.
+            child.description = message.payload
+            return
+
+        node.add_child(
             message.child_id,
             message.message_type,
             description=message.payload,
