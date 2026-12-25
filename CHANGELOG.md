@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.31.0 (2026-12-25)
+
+### Features
+
+- Assign a firmware to a node and answer its firmware requests
+  ([#621](https://github.com/MartinHjelmare/aiomysensors/pull/621),
+  [`de451c6`](https://github.com/MartinHjelmare/aiomysensors/commit/de451c605ab29003654f3cf4f052a1bb897e3193))
+
+
 ## v0.30.0 (2026-12-25)
 
 ### Features
