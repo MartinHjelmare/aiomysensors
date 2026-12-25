@@ -132,7 +132,7 @@ The enums in `aiomysensors.model.const` hold the types of all protocol versions.
 
 The value in `gateway.nodes` does not change until the node reports the new value. Set `ack=1` in the message to request that the node sends the message back, which also updates the value.
 
-If the node is sleeping, the message is sent when the node wakes up.
+If the node is sleeping, the message is sent when the node wakes up. A restart (`I_REBOOT`) is sent after the other messages that wait for the node, because the node restarts at once.
 
 The gateway is asked for its protocol version on connect. Messages are validated against version 1.4 until `gateway.protocol_version` is set. Use the config to start with another version, and to send newer message types before the gateway answers:
 

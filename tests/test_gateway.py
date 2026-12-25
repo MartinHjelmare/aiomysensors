@@ -430,9 +430,9 @@ async def test_send_sleeping_node_all_commands(
     node.sleeping = True
 
     # The set and the req message have the same child id and message type.
-    await gateway.send(Message(0, 0, 1, 0, 0, "20.0"))
     await gateway.send(Message(0, 0, 2, 0, 0))
     await gateway.send(Message(0, 255, 3, 0, 13))  # I_REBOOT
+    await gateway.send(Message(0, 0, 1, 0, 0, "20.0"))
     await gateway.send(Message(0, 255, 3, 0, 19))  # I_PRESENTATION
 
     assert not transport.writes
@@ -441,10 +441,10 @@ async def test_send_sleeping_node_all_commands(
     await anext(gateway.listen())
 
     writes = [
-        "0;0;1;0;0;20.0\n",
         "0;0;2;0;0;\n",
-        "0;255;3;0;13;\n",
+        "0;0;1;0;0;20.0\n",
         "0;255;3;0;19;\n",
+        "0;255;3;0;13;\n",  # The node does not read a message after the restart.
     ]
     assert transport.writes == writes
 
