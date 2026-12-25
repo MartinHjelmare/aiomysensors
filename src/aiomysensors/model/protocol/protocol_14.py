@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import calendar
+import logging
 import time
 
 from aiomysensors.exceptions import (
@@ -19,11 +20,21 @@ from aiomysensors.model.const import (
     Command,
     Internal,
     Presentation,
+    Stream,
+)
+from aiomysensors.model.firmware import (
+    FIRMWARE_BLOCK_SIZE,
+    FirmwareBlockRequest,
+    FirmwareBlockResponse,
+    FirmwareConfigRequest,
+    FirmwareConfigResponse,
 )
 from aiomysensors.model.message import Message
 from aiomysensors.model.node import Node, clamp_battery_level
 
 from .message_handler import IncomingMessageHandlerBase, MessageHandler
+
+LOGGER = logging.getLogger(__package__)
 
 
 class IncomingMessageHandler(IncomingMessageHandlerBase):
@@ -39,6 +50,13 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
             Internal.I_BATTERY_LEVEL: self.handle_i_battery_level,
             Internal.I_SKETCH_NAME: self.handle_i_sketch_name,
             Internal.I_SKETCH_VERSION: self.handle_i_sketch_version,
+        }
+
+    def _get_stream_handlers(self) -> dict[int, MessageHandler]:
+        """Return the handler for each stream message type."""
+        return super()._get_stream_handlers() | {
+            Stream.ST_FIRMWARE_CONFIG_REQUEST: self.handle_st_firmware_config_request,
+            Stream.ST_FIRMWARE_REQUEST: self.handle_st_firmware_request,
         }
 
     async def handle_presentation(self, message: Message) -> None:
@@ -123,8 +141,93 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
 
     async def handle_stream(self, message: Message) -> None:
         """Process a stream message."""
+        if message_handler := self._stream_handlers.get(message.message_type):
+            await message_handler(message)
+            return
+
         if message.node_id not in self._gateway.nodes:
             raise MissingNodeError(message.node_id)
+
+    async def handle_st_firmware_config_request(self, message: Message) -> None:
+        """Process a request for the firmware that the node should have.
+
+        The node can be unknown. A bootloader does not present itself.
+        """
+        request = FirmwareConfigRequest.from_payload(message.payload)
+
+        if node := self._gateway.nodes.get(message.node_id):
+            node.firmware = request
+
+        update = self._gateway.firmware_updates.get(message.node_id)
+        if update is None:
+            return
+
+        if request.block_size not in (None, FIRMWARE_BLOCK_SIZE):
+            LOGGER.warning(
+                "Can't update the firmware of node %s: the block size %s "
+                "is not supported",
+                message.node_id,
+                request.block_size,
+            )
+            return
+
+        if not update.handle_config_request(request):
+            LOGGER.warning(
+                "The firmware transfer to node %s stopped before the end. "
+                "Restart the node to try again",
+                message.node_id,
+            )
+
+        # Also answer when the node has the firmware, the bootloader waits for it.
+        await self._write_stream(
+            message.node_id,
+            Stream.ST_FIRMWARE_CONFIG_RESPONSE,
+            FirmwareConfigResponse.from_firmware(update.firmware).to_payload(),
+        )
+
+    async def handle_st_firmware_request(self, message: Message) -> None:
+        """Process a request for a block of the assigned firmware."""
+        request = FirmwareBlockRequest.from_payload(message.payload)
+        update = self._gateway.firmware_updates.get(message.node_id)
+
+        if (
+            update is None
+            or request.firmware_type != update.firmware.firmware_type
+            or request.version != update.firmware.version
+            or request.block >= update.firmware.blocks
+        ):
+            LOGGER.debug(
+                "Node %s asked for a firmware block that is not assigned: %s",
+                message.node_id,
+                request,
+            )
+            return
+
+        update.handle_block_request(request.block)
+        await self._write_stream(
+            message.node_id,
+            Stream.ST_FIRMWARE_RESPONSE,
+            FirmwareBlockResponse(
+                request.firmware_type,
+                request.version,
+                request.block,
+                update.firmware.get_block(request.block),
+            ).to_payload(),
+        )
+
+    async def _write_stream(
+        self, node_id: int, message_type: Stream, payload: str
+    ) -> None:
+        """Write a stream message to a node."""
+        await self._write(
+            Message(
+                node_id=node_id,
+                child_id=SYSTEM_CHILD_ID,
+                command=Command.stream,
+                message_type=message_type,
+                payload=payload,
+            )
+        )
 
     async def handle_i_version(self, message: Message) -> None:
         """Process an internal version message."""

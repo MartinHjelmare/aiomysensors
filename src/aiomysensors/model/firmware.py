@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import binascii
 from dataclasses import astuple, dataclass, field
+from enum import StrEnum
 from struct import Struct
+import time
 from typing import Any, ClassVar, Self
 
 from aiomysensors.exceptions import FirmwareError, InvalidMessageError
@@ -23,6 +25,13 @@ MAX_FIRMWARE_SIZE = (
 )
 
 ERASED_FLASH = b"\xff"
+
+# Seconds without a block request until a transfer is seen as stopped.
+# A node asks again for a block for up to 8 seconds before it gives up.
+FIRMWARE_TRANSFER_TIMEOUT = 10
+
+# The major version that MYSBootloader reports. A sketch reports 3.
+MYSBOOTLOADER_MAJOR = 1
 
 # Intel HEX record types.
 HEX_DATA = 0
@@ -257,6 +266,84 @@ class FirmwareBlockResponse:
                 f"got {len(self.data)}."
             )
         return _pack(self._layout, *astuple(self))
+
+
+class FirmwareUpdateState(StrEnum):
+    """Represent the state of a firmware update."""
+
+    ASSIGNED = "assigned"
+    TRANSFERRING = "transferring"
+    INSTALLED = "installed"
+
+
+@dataclass
+class FirmwareUpdate:
+    """Represent a firmware that is assigned to a node.
+
+    The state follows from the messages of the node. There is no error state,
+    because a node does not report an error.
+    block is the last block that the node asked for, or the number of blocks when
+    the firmware was offered. A node asks for the last block of the firmware first,
+    and for block 0 at the end.
+    """
+
+    firmware: Firmware
+    state: FirmwareUpdateState = FirmwareUpdateState.ASSIGNED
+    block: int | None = None
+    last_answer: float | None = None
+
+    @property
+    def progress(self) -> float:
+        """Return the part of the blocks that the node asked for, from 0 to 1."""
+        if self.state is FirmwareUpdateState.INSTALLED:
+            return 1.0
+        if self.state is FirmwareUpdateState.TRANSFERRING and self.block is not None:
+            return 1 - self.block / self.firmware.blocks
+        return 0.0
+
+    @property
+    def is_active(self) -> bool:
+        """Return True if the node got an offer or a block in the last seconds."""
+        return (
+            self.last_answer is not None
+            and time.monotonic() - self.last_answer < FIRMWARE_TRANSFER_TIMEOUT
+        )
+
+    def handle_block_request(self, block: int) -> None:
+        """Update the state after a block request from the node."""
+        self.state = FirmwareUpdateState.TRANSFERRING
+        self.block = block
+        self.last_answer = time.monotonic()
+
+    def handle_config_request(self, request: FirmwareConfigRequest) -> bool:
+        """Update the state after a config request from the node.
+
+        Return False if the node reports the firmware but can't have it.
+        """
+        if (
+            request.firmware_type,
+            request.version,
+            request.blocks,
+            request.crc,
+        ) != astuple(FirmwareConfigResponse.from_firmware(self.firmware)):
+            # The node gets the firmware as an offer.
+            self.state = FirmwareUpdateState.ASSIGNED
+            self.block = self.firmware.blocks
+            self.last_answer = time.monotonic()
+            return True
+
+        # The node does not ask for a block when it reports the firmware.
+        self.last_answer = None
+
+        # A sketch reports the firmware from the moment that it was offered, also
+        # when the transfer stops. After a restart it reports what it has.
+        # MYSBootloader always reports the crc of the flash.
+        if self.block and request.bootloader_major != MYSBOOTLOADER_MAJOR:
+            self.state = FirmwareUpdateState.ASSIGNED
+            return False
+
+        self.state = FirmwareUpdateState.INSTALLED
+        return True
 
 
 def _pack(layout: Struct, *fields: int | bytes) -> str:

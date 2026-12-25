@@ -56,11 +56,19 @@ class IncomingMessageHandlerBase:
             Command.stream: self.handle_stream,
         }
         self._internal_handlers = self._get_internal_handlers()
+        self._stream_handlers = self._get_stream_handlers()
 
     def _get_internal_handlers(self) -> dict[int, MessageHandler]:
         """Return the handler for each internal message type.
 
         An internal message without a handler needs no special handling.
+        """
+        return {}
+
+    def _get_stream_handlers(self) -> dict[int, MessageHandler]:
+        """Return the handler for each stream message type.
+
+        A stream message without a handler needs no special handling.
         """
         return {}
 

@@ -558,9 +558,20 @@ async def test_listen_all_message_types(
     gateway.nodes[1] = node
     protocol = message_schema.protocol
     child_id = 255 if command in STRICT_SYSTEM_COMMAND_TYPES else 1
+    # The version is a valid payload for a version and a battery level message.
+    payloads: dict[tuple[int, int], str] = {
+        (Command.stream, Stream.ST_FIRMWARE_CONFIG_REQUEST): "00" * 10,
+        (Command.stream, Stream.ST_FIRMWARE_REQUEST): "00" * 6,
+    }
     messages = [
-        # The version is a valid payload for a version and a battery level message.
-        Message(1, child_id, command, 0, message_type, protocol.version)
+        Message(
+            1,
+            child_id,
+            command,
+            0,
+            message_type,
+            payloads.get((command, message_type), protocol.version),
+        )
         for message_type in sorted(protocol.get_message_types(command))
     ]
     transport.messages.extend(message_to_line(message) for message in messages)

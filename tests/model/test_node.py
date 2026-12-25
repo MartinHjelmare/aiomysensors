@@ -41,6 +41,7 @@ def test_load() -> None:
     assert node.sketch_name == "test node 0"
     assert node.sketch_version == "1.0.0"
     assert node.battery_level == 100
+    assert node.firmware is None
 
     children = node.children
     assert len(children) == 1

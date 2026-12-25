@@ -153,9 +153,38 @@ gateway.remove_node(1)
 gateway.remove_child(2, 0)
 ```
 
-The messages that wait for a sleeping node or child are removed too. A node or a child that presents itself again is added again.
+The messages that wait for a sleeping node or child are removed too, and so is the firmware that is assigned to the node. A node or a child that presents itself again is added again.
 
 A new node gets an id above the highest known id. If the node with the highest id is removed, a new node can get the same id. Make sure that the removed node does not run any more.
+
+### Update the firmware of a node
+
+The library can update the firmware of a node over the air. The node needs MYSBootloader, or DualOptiboot and a sketch with `MY_OTA_FIRMWARE_FEATURE`. With DualOptiboot the new sketch needs it too, or the node can't be updated again. MCUboot is not supported, and the gateway itself can't be updated.
+
+Create a `Firmware` from the text of an Intel HEX file and assign it to the node id. The application chooses the firmware type and version, both a number from 0 to 65535. A node installs each firmware that is different from the one that it has, also when the version is lower. Use another version for each new image.
+
+```py
+import asyncio
+from pathlib import Path
+
+from aiomysensors import Firmware, Gateway
+
+
+async def assign_firmware(gateway: Gateway, node_id: int, path: Path) -> None:
+    """Assign the firmware in a hex file to a node."""
+    text = await asyncio.to_thread(path.read_text)
+    firmware = Firmware.from_hex(text, firmware_type=1, version=2)
+    gateway.assign_firmware(node_id, firmware)
+```
+
+The node asks for its firmware when it starts, and the library answers while `listen` runs. So restart the node to start the update. Follow the update with `state` and `progress` of `gateway.firmware_updates[node_id]`, for example after each message from the node. The state is `assigned`, `transferring` or `installed`.
+
+A node does not report an error. The state stays `transferring` when a node stops to ask, but `is_active` is then `False` after 10 seconds. The state goes back to `assigned` when the node reports its firmware again. Restart the node to try again, and keep the firmware assigned until it is installed:
+
+- MYSBootloader writes over the old sketch. If it gets no answer during a transfer, it can start a sketch that is only written in part. So do not stop the application or use `unassign_firmware` during a transfer.
+- A node with DualOptiboot runs its old sketch until the transfer is complete. After a transfer that failed, it can report the new firmware until it restarts. The library sees most of these cases, but not after a restart of the application, not when the firmware was unassigned and assigned again, and not when the node finds an error at the end. The state `installed` is only certain for a node that has restarted.
+
+The assigned firmware is not in the persistence file. Assign it again when the application starts.
 
 ## Command Line Interface
 
