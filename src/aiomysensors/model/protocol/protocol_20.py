@@ -28,6 +28,11 @@ class IncomingMessageHandler(IncomingMessageHandler14):
 
     async def _handle_missing_node_child(self, message: Message) -> None:
         """Request a presentation from a node that is not known or misses a child."""
+        update = self._gateway.firmware_updates.get(message.node_id)
+        if update and update.is_active:
+            # A presentation stops the firmware transfer.
+            return
+
         # Limit the presentation requests to avoid spamming the gateway.
         presentation_requests = self._message_buffer.presentation_requests
         last_request = presentation_requests.get(message.node_id)

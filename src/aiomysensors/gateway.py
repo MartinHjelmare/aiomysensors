@@ -15,6 +15,8 @@ from .exceptions import (
     TooManyNodesError,
     TransportReadError,
 )
+from .model.const import GATEWAY_NODE_ID, MAX_NODE_ID
+from .model.firmware import Firmware, FirmwareUpdate
 from .model.message import Message, MessageSchema
 from .model.node import Node
 from .model.protocol import (
@@ -35,6 +37,7 @@ class Gateway:
         """Set up gateway."""
         self.config = config or Config()
         self.nodes: dict[int, Node] = {}
+        self.firmware_updates: dict[int, FirmwareUpdate] = {}
         self.persistence: Persistence | None = None
         if self.config.persistence_file:
             self.persistence = Persistence(self.nodes, self.config.persistence_file)
@@ -127,9 +130,10 @@ class Gateway:
         await self.transport.write(message)
 
     def remove_node(self, node_id: int) -> None:
-        """Remove a node, and the messages that wait for it.
+        """Remove a node, its assigned firmware and the messages that wait for it.
 
         The node is added again if it presents itself again.
+        Do not do this during a firmware transfer, see unassign_firmware.
         """
         if node_id not in self.nodes:
             raise MissingNodeError(node_id)
@@ -137,6 +141,8 @@ class Gateway:
         self._message_buffer.remove_messages(node_id)
         # Ask the node to present at once if it sends a message.
         self._message_buffer.presentation_requests.pop(node_id, None)
+        # A new node can get the same id.
+        self.unassign_firmware(node_id)
 
     def remove_child(self, node_id: int, child_id: int) -> None:
         """Remove a child, and the messages that wait for it.
@@ -147,6 +153,35 @@ class Gateway:
             raise MissingNodeError(node_id)
         self.nodes[node_id].remove_child(child_id)
         self._message_buffer.remove_messages(node_id, child_id)
+
+    def assign_firmware(self, node_id: int, firmware: Firmware) -> None:
+        """Assign a firmware to a node, and replace another assigned firmware.
+
+        The node does not need to be known. The node gets the firmware when it asks
+        for it, which it does when it starts. A node that updates from the sketch
+        also asks when it presents itself.
+        The update is in firmware_updates, and it is not saved.
+        Use another version for each new image. A node asks for a block by type and
+        version, so it can get blocks of two images with the same version.
+        The gateway itself can't be updated.
+        """
+        if not GATEWAY_NODE_ID < node_id <= MAX_NODE_ID:
+            raise ValueError(
+                f"The node_id must be between {GATEWAY_NODE_ID + 1} and "
+                f"{MAX_NODE_ID}, got {node_id}."
+            )
+        update = self.firmware_updates.get(node_id)
+        # Keep the state for the same firmware. It tells if a transfer stopped.
+        if update is None or update.firmware != firmware:
+            self.firmware_updates[node_id] = FirmwareUpdate(firmware)
+
+    def unassign_firmware(self, node_id: int) -> None:
+        """Stop to offer a firmware to a node.
+
+        Do not do this during a transfer. The node gets no answer, and a node with
+        MYSBootloader can then start a sketch that is only written in part.
+        """
+        self.firmware_updates.pop(node_id, None)
 
     async def __aenter__(self) -> Self:
         """Connect to the transport.

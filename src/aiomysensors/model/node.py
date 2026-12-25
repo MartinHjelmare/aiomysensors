@@ -9,6 +9,7 @@ from mashumaro.config import BaseConfig
 
 from aiomysensors.exceptions import MissingChildError
 from aiomysensors.model.const import Presentation
+from aiomysensors.model.firmware import FirmwareConfigRequest
 
 
 def clamp_battery_level(battery_level: int) -> int:
@@ -44,6 +45,13 @@ class Node(DataClassDictMixin):
         ),
     )
     sleeping: bool = False
+    # The last firmware config request of the node. It is not saved.
+    # A node sends it before it presents itself, so it is None after the first time.
+    firmware: FirmwareConfigRequest | None = field(
+        default=None,
+        init=False,
+        metadata=field_options(serialize="omit"),
+    )
 
     class Config(BaseConfig):
         """Config for mashumaro."""
