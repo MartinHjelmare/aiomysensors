@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.27.1 (2026-12-25)
+
+### Bug Fixes
+
+- Accept each value type of the protocol version in a set message
+  ([#616](https://github.com/MartinHjelmare/aiomysensors/pull/616),
+  [`af6e6c2`](https://github.com/MartinHjelmare/aiomysensors/commit/af6e6c2594a2ce347cd8a87b3729164ba39b428c))
+
+
 ## v0.27.0 (2026-12-23)
 
 ### Bug Fixes
