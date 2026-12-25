@@ -2,6 +2,24 @@
 
 <!-- version list -->
 
+## v0.30.0 (2026-12-25)
+
+### Features
+
+- Add firmware image and firmware message payloads
+  ([#619](https://github.com/MartinHjelmare/aiomysensors/pull/619),
+  [`2537844`](https://github.com/MartinHjelmare/aiomysensors/commit/2537844039a1304954b25b09531430e25d3f6b84))
+
+### Refactoring
+
+- Remove the reboot flag of a node ([#620](https://github.com/MartinHjelmare/aiomysensors/pull/620),
+  [`78ea1d3`](https://github.com/MartinHjelmare/aiomysensors/commit/78ea1d34816930d2fdfc5b0f86a5ec6f721a7376))
+
+### Breaking Changes
+
+- Node.reboot is removed. Send an I_REBOOT message with Gateway.send to reboot a node.
+
+
 ## v0.29.0 (2026-12-25)
 
 ### Bug Fixes
