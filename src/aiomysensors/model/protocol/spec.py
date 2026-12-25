@@ -17,7 +17,9 @@ from .message_handler import IncomingMessageHandlerBase
 class ProtocolSpec:
     """Represent the specification of a protocol version.
 
-    child_value_types holds the valid set and req types for each child type.
+    child_value_types holds the set and req types that the MySensors documentation
+    names for each child type. It is information for applications. The library
+    accepts each set and req type of the version on each child type.
     """
 
     version: str
@@ -47,7 +49,7 @@ def _types_up_to(last: IntEnum) -> frozenset[int]:
 def _child_value_types(
     value_types: Mapping[int, Iterable[int]],
 ) -> Mapping[int, frozenset[int]]:
-    """Return a read-only table with the valid value types for each child type."""
+    """Return a read-only table with the value types for each child type."""
     return MappingProxyType(
         {child_type: frozenset(types) for child_type, types in value_types.items()}
     )

@@ -74,6 +74,8 @@ if __name__ == "__main__":
 
 `listen` skips and logs an invalid message, or a message from a node or child that has not presented itself, and reads the next message. It only ends with an error when the connection fails.
 
+A child stores a set message with each value type of the protocol version, also a value type that the MySensors documentation does not name for the child type. `gateway.protocol.child_value_types` holds the value types that the documentation names for each child type. It is information only.
+
 ### Reconnect
 
 The library does not connect again by itself. To keep the gateway running, enter the gateway again after a `TransportError`. With a persistence file, the save on disconnect can also fail with a `PersistenceWriteError`, which then replaces the `TransportError`. The same gateway and transport can be used again, and `gateway.nodes` is kept.

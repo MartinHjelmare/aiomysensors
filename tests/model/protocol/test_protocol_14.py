@@ -225,12 +225,12 @@ async def test_missing_child_ids(gateway: Gateway) -> None:
         ),  # Missing child
         (
             Message(0, 0, 1, 0, 1, "50.0"),  # command
-            LogsMessageError(InvalidMessageError),  # context
+            DefaultContext(),  # context
             NODE_CHILD_SERIALIZED,  # node_before
-            {0: "20.0"},  # values_after
+            {0: "20.0", 1: "50.0"},  # values_after
             [],  # writes
             {"reboot": False},  # node_attributes
-        ),  # Invalid message
+        ),  # Value type that the table does not name for the child type
     ],
     indirect=["command", "node_before"],
 )
