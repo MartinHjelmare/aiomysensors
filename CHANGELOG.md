@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.32.1 (2026-12-25)
+
+### Bug Fixes
+
+- Send a waiting restart last when a node wakes up
+  ([#625](https://github.com/MartinHjelmare/aiomysensors/pull/625),
+  [`caa7e3d`](https://github.com/MartinHjelmare/aiomysensors/commit/caa7e3d5b79c55a5b770300442ad42c3de4502dc))
+
+
 ## v0.32.0 (2026-12-25)
 
 ### Bug Fixes
