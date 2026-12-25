@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v0.32.0 (2026-12-25)
+
+### Bug Fixes
+
+- Refuse to send a stream payload that the gateway can't hold
+  ([#622](https://github.com/MartinHjelmare/aiomysensors/pull/622),
+  [`99944ec`](https://github.com/MartinHjelmare/aiomysensors/commit/99944ecbd1eaa06f1c0aaf770e8ee74899dd350a))
+
+### Features
+
+- Add a call that starts the firmware update of a node
+  ([#623](https://github.com/MartinHjelmare/aiomysensors/pull/623),
+  [`c540517`](https://github.com/MartinHjelmare/aiomysensors/commit/c54051712bd45d1bda0ad134f5a2b8b05b7fda03))
+
+
 ## v0.31.0 (2026-12-25)
 
 ### Features
