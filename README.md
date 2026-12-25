@@ -161,7 +161,7 @@ A new node gets an id above the highest known id. If the node with the highest i
 
 The library can update the firmware of a node over the air. The node needs MYSBootloader, or DualOptiboot and a sketch with `MY_OTA_FIRMWARE_FEATURE`. With DualOptiboot the new sketch needs it too, or the node can't be updated again. MCUboot is not supported, and the gateway itself can't be updated.
 
-Create a `Firmware` from the text of an Intel HEX file and assign it to the node id. The application chooses the firmware type and version, both a number from 0 to 65535. A node installs each firmware that is different from the one that it has, also when the version is lower. Use another version for each new image.
+Create a `Firmware` from the text of an Intel HEX file and assign it to the node id. Use a file without the bootloader, so not the `with_bootloader` file from the Arduino IDE. The application chooses the firmware type and version, both a number from 0 to 65535. A node installs each firmware that is different from the one that it has, also when the version is lower. Use another version for each new image.
 
 ```py
 import asyncio
@@ -200,6 +200,16 @@ aiomysensors --debug serial-gateway -p /dev/ttyACM0
 ```
 
 The CLI logs the messages that it receives. Use `--debug`, before the command, to also show debug logs and the log messages from the gateway.
+
+The CLI can also update the firmware of a node, with an Intel HEX file without the bootloader and the node id. Put these options before the command too:
+
+```sh
+aiomysensors --firmware sketch.hex --node 5 serial-gateway -p /dev/ttyACM0
+```
+
+The CLI asks the node to restart, logs the progress and exits when the node reports the firmware. If the update does not start, restart the node by hand. The exit code is 1 if the connection to the gateway fails. Do not stop the CLI during a transfer, because a node with MYSBootloader can then start a sketch that is only written in part. A node with DualOptiboot can report the new firmware after a transfer that failed. To be sure, restart it and run the command again.
+
+The node stores a firmware type and version, which are both 1 if you do not set `--firmware-type` and `--firmware-version`. Use another version for each new image. See [Update the firmware of a node](#update-the-firmware-of-a-node) for the nodes that are supported.
 
 ## Credits
 
