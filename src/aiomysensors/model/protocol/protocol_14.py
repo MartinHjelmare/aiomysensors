@@ -177,6 +177,17 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
                 "Restart the node to try again",
                 message.node_id,
             )
+        elif update.is_active:
+            # The node gets an offer. A restart that waits would stop the transfer.
+            self._message_buffer.sleep_messages.pop(
+                (
+                    message.node_id,
+                    SYSTEM_CHILD_ID,
+                    Command.internal,
+                    Internal.I_REBOOT,
+                ),
+                None,
+            )
 
         # Also answer when the node has the firmware, the bootloader waits for it.
         await self._write_stream(

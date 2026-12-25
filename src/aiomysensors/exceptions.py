@@ -41,7 +41,7 @@ class InvalidMessageError(AIOMySensorsError):
 
 
 class FirmwareError(AIOMySensorsError):
-    """Represent an error in a firmware image."""
+    """Represent an error in a firmware image or in a firmware update."""
 
 
 class PersistenceError(AIOMySensorsError):

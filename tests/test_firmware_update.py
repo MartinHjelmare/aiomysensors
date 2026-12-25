@@ -6,13 +6,23 @@ from unittest.mock import patch
 import pytest
 
 from aiomysensors import Firmware
-from aiomysensors.exceptions import InvalidMessageError, MissingNodeError
+from aiomysensors.exceptions import (
+    FirmwareError,
+    InvalidMessageError,
+    MissingNodeError,
+)
 from aiomysensors.gateway import Gateway
 from aiomysensors.model.firmware import FirmwareConfigRequest, FirmwareUpdateState
 from aiomysensors.model.node import Node
 from aiomysensors.model.protocol import PROTOCOL_VERSIONS
 from tests.common import LogsMessageError, MockTransport
-from tests.firmware_nodes import OLD_FLASH, BootloaderNode, SketchNode, run_node
+from tests.firmware_nodes import (
+    OLD_FLASH,
+    REBOOT,
+    BootloaderNode,
+    SketchNode,
+    run_node,
+)
 
 # 16 blocks, with other data in each block.
 FIRMWARE = Firmware.from_bytes(bytes(range(250)), firmware_type=10, version=2)
@@ -434,3 +444,188 @@ def test_remove_node_with_firmware(gateway: Gateway) -> None:
     gateway.remove_node(1)
 
     assert not gateway.firmware_updates
+
+
+@pytest.mark.parametrize("node_class", [BootloaderNode, SketchNode])
+@pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
+async def test_request_firmware_update(
+    node_class: type[BootloaderNode | SketchNode],
+    gateway: Gateway,
+    transport: MockTransport,
+) -> None:
+    """Test to start the update of a node that is not known."""
+    node = node_class(transport)
+    gateway.assign_firmware(1, FIRMWARE)
+
+    await gateway.request_firmware_update(1)
+
+    assert transport.writes == [REBOOT]
+    assert gateway.firmware_updates[1].state is FirmwareUpdateState.ASSIGNED
+
+    node.receive(transport.writes.pop())
+    await run_node(gateway, node)
+
+    assert node.flash == FIRMWARE.data
+    assert gateway.firmware_updates[1].state is FirmwareUpdateState.INSTALLED
+
+    # The node can start again to check the firmware.
+    transport.writes.clear()
+    await gateway.request_firmware_update(1)
+
+    assert transport.writes == [REBOOT]
+
+
+async def test_request_firmware_update_after_stopped_transfer(
+    gateway: Gateway, sketch_node: SketchNode, transport: MockTransport
+) -> None:
+    """Test to start an update again when a node ignores the offer until it starts."""
+    gateway.assign_firmware(1, FIRMWARE)
+    sketch_node.start()
+    await run_node(gateway, sketch_node, 6)
+    sketch_node.present()
+    await run_node(gateway, sketch_node)
+    transport.writes.clear()
+
+    assert sketch_node.flash == OLD_FLASH
+
+    await gateway.request_firmware_update(1)
+
+    assert transport.writes == [REBOOT]
+
+    sketch_node.receive(transport.writes.pop())
+    await run_node(gateway, sketch_node)
+
+    assert sketch_node.flash == FIRMWARE.data
+
+
+async def test_request_firmware_update_active(
+    gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that a node does not start again during a transfer."""
+    gateway.assign_firmware(1, FIRMWARE)
+
+    with patch("aiomysensors.model.firmware.time") as mock_time:
+        mock_time.monotonic.return_value = 100.0
+        transport.messages.append(CONFIG_REQUEST)
+        await anext(gateway.listen())
+        transport.writes.clear()
+
+        for now, writes in ((109.9, []), (110.0, [REBOOT])):
+            mock_time.monotonic.return_value = now
+            await gateway.request_firmware_update(1)
+
+            assert transport.writes == writes
+
+
+async def test_request_firmware_update_not_assigned(
+    gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test to start an update of a node without an assigned firmware."""
+    with pytest.raises(FirmwareError, match="node 1"):
+        await gateway.request_firmware_update(1)
+
+    assert not transport.writes
+
+
+@pytest.mark.parametrize("message_schema", ["2.2"], indirect=True)
+async def test_request_firmware_update_sleeping_node(
+    gateway: Gateway, transport: MockTransport
+) -> None:
+    """Test that the update of a sleeping node starts when the node wakes up."""
+    node = Node(node_id=1, node_type=17, protocol_version="2.2")
+    node.sleeping = True
+    gateway.nodes[1] = node
+    gateway.assign_firmware(1, FIRMWARE)
+
+    await gateway.request_firmware_update(1)
+    await gateway.request_firmware_update(1)
+
+    assert not transport.writes
+
+    transport.messages.append("1;255;3;0;32;500\n")
+    await anext(gateway.listen())
+
+    assert transport.writes == [REBOOT]
+
+
+@pytest.mark.parametrize("message_schema", ["2.2"], indirect=True)
+async def test_request_firmware_update_late_wake_up(
+    gateway: Gateway, sketch_node: SketchNode, transport: MockTransport
+) -> None:
+    """Test that a waiting restart does not stop a transfer that has started."""
+    wake_up = "1;255;3;0;32;500\n"
+    node = Node(node_id=1, node_type=17, protocol_version="2.2")
+    node.sleeping = True
+    gateway.nodes[1] = node
+    gateway.assign_firmware(1, FIRMWARE)
+    await gateway.request_firmware_update(1)
+
+    # The user restarts the node, and its sleep time ends before the transfer.
+    sketch_node.start()
+    await run_node(gateway, sketch_node, 6)
+    transport.writes.clear()
+    transport.messages.append(wake_up)
+    await anext(gateway.listen())
+
+    assert gateway.firmware_updates[1].is_active
+    assert not transport.writes
+
+
+@pytest.mark.parametrize("assign_again", [False, True])
+@pytest.mark.parametrize("message_schema", ["2.2"], indirect=True)
+async def test_request_firmware_update_present_before_restart(
+    assign_again: bool,
+    gateway: Gateway,
+    sketch_node: SketchNode,
+    transport: MockTransport,
+) -> None:
+    """Test that a waiting restart is kept when the node did not restart.
+
+    The state is not right if the firmware was assigned again after the transfer
+    stopped.
+    """
+    gateway.assign_firmware(1, FIRMWARE)
+    sketch_node.start()
+    await run_node(gateway, sketch_node, 6)
+    if assign_again:
+        gateway.unassign_firmware(1)
+        gateway.assign_firmware(1, FIRMWARE)
+    gateway.nodes[1].sleeping = True
+    with patch("aiomysensors.model.firmware.time") as mock_time:
+        mock_time.monotonic.return_value = float("inf")
+        await gateway.request_firmware_update(1)
+
+    sketch_node.present()
+    transport.messages.append("1;255;3;0;32;500\n")
+    await run_node(gateway, sketch_node)
+
+    assert sketch_node.flash == FIRMWARE.data
+
+
+@pytest.mark.parametrize("node_class", [BootloaderNode, SketchNode])
+async def test_request_firmware_update_other_firmware(
+    node_class: type[BootloaderNode | SketchNode],
+    gateway: Gateway,
+    transport: MockTransport,
+) -> None:
+    """Test to start the update to another firmware during a transfer."""
+    node = node_class(transport)
+    new_firmware = Firmware.from_bytes(b"new", firmware_type=10, version=3)
+    gateway.assign_firmware(1, FIRMWARE)
+    node.start()
+    await run_node(gateway, node, 6)
+    transport.writes.clear()
+
+    gateway.assign_firmware(1, new_firmware)
+    await gateway.request_firmware_update(1)
+
+    assert transport.writes == [REBOOT]
+
+    node.receive(transport.writes.pop())
+    if isinstance(node, BootloaderNode):
+        # The bootloader ignores the restart, and gets no answer for the old firmware.
+        assert not transport.messages
+        node.give_up()
+    await run_node(gateway, node)
+
+    assert node.flash == new_firmware.data

@@ -170,16 +170,19 @@ from pathlib import Path
 from aiomysensors import Firmware, Gateway
 
 
-async def assign_firmware(gateway: Gateway, node_id: int, path: Path) -> None:
-    """Assign the firmware in a hex file to a node."""
+async def update_firmware(gateway: Gateway, node_id: int, path: Path) -> None:
+    """Update a node with the firmware in a hex file."""
     text = await asyncio.to_thread(path.read_text)
     firmware = Firmware.from_hex(text, firmware_type=1, version=2)
     gateway.assign_firmware(node_id, firmware)
+    await gateway.request_firmware_update(node_id)
 ```
 
-The node asks for its firmware when it starts, and the library answers while `listen` runs. So restart the node to start the update. Follow the update with `state` and `progress` of `gateway.firmware_updates[node_id]`, for example after each message from the node. The state is `assigned`, `transferring` or `installed`.
+The node asks for its firmware when it starts, and the library answers while `listen` runs. `request_firmware_update` asks the node to restart, but does nothing while a transfer of the assigned firmware is active. If the library knows that the node is sleeping, the message waits until the node wakes up. Restart the node by hand if it does not hear the message, for example because it sleeps without smart sleep or has no sketch that works, or if its sketch has `MY_DISABLE_REMOTE_RESET`.
 
-A node does not report an error. The state stays `transferring` when a node stops to ask, but `is_active` is then `False` after 10 seconds. The state goes back to `assigned` when the node reports its firmware again. Restart the node to try again, and keep the firmware assigned until it is installed:
+Follow the update with `state` and `progress` of `gateway.firmware_updates[node_id]`, for example after each message from the node. The state is `assigned`, `transferring` or `installed`.
+
+A node does not report an error. The state stays `transferring` when a node stops to ask, but `is_active` is then `False` after 10 seconds. The state goes back to `assigned` when the node reports its firmware again. Use `request_firmware_update` to try again, and keep the firmware assigned until it is installed:
 
 - MYSBootloader writes over the old sketch. If it gets no answer during a transfer, it can start a sketch that is only written in part. So do not stop the application or use `unassign_firmware` during a transfer.
 - A node with DualOptiboot runs its old sketch until the transfer is complete. After a transfer that failed, it can report the new firmware until it restarts. The library sees most of these cases, but not after a restart of the application, not when the firmware was unassigned and assigned again, and not when the node finds an error at the end. The state `installed` is only certain for a node that has restarted.
