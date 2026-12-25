@@ -9,13 +9,20 @@ from types import TracebackType
 from typing import Self
 
 from .exceptions import (
+    FirmwareError,
     InvalidMessageError,
     MissingChildError,
     MissingNodeError,
     TooManyNodesError,
     TransportReadError,
 )
-from .model.const import GATEWAY_NODE_ID, MAX_NODE_ID
+from .model.const import (
+    GATEWAY_NODE_ID,
+    MAX_NODE_ID,
+    SYSTEM_CHILD_ID,
+    Command,
+    Internal,
+)
 from .model.firmware import Firmware, FirmwareUpdate
 from .model.message import Message, MessageSchema
 from .model.node import Node
@@ -182,6 +189,29 @@ class Gateway:
         MYSBootloader can then start a sketch that is only written in part.
         """
         self.firmware_updates.pop(node_id, None)
+
+    async def request_firmware_update(self, node_id: int) -> None:
+        """Restart a node, so that it asks for its assigned firmware.
+
+        Nothing is sent during a transfer of this firmware, a restart would stop it.
+        A node only restarts if its sketch runs and hears the message.
+        """
+        update = self.firmware_updates.get(node_id)
+        if update is None:
+            raise FirmwareError(f"No firmware is assigned to node {node_id}.")
+
+        if update.is_active:
+            LOGGER.debug("The firmware transfer to node %s has started", node_id)
+            return
+
+        await self.send(
+            Message(
+                node_id=node_id,
+                child_id=SYSTEM_CHILD_ID,
+                command=Command.internal,
+                message_type=Internal.I_REBOOT,
+            )
+        )
 
     async def __aenter__(self) -> Self:
         """Connect to the transport.

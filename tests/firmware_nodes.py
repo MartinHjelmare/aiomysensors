@@ -10,6 +10,7 @@ from tests.common import MockTransport
 
 BLOCK_SIZE = 16
 OLD_FLASH = b"\x01" * 128
+REBOOT = "1;255;3;0;13;\n"
 type NodeConfig = tuple[int, int, int, int]  # type, version, blocks and crc
 
 
@@ -44,6 +45,10 @@ class FakeNode:
             f"1;255;4;0;{message_type};{payload.hex().upper()}\n"
         )
 
+    def start(self) -> None:
+        """Start the node."""
+        raise NotImplementedError
+
     def send_config_request(self) -> None:
         """Send the firmware that the node reports."""
         self.send(0, struct.pack("<4H", *self.config) + self.bootloader)
@@ -54,6 +59,9 @@ class FakeNode:
 
     def receive(self, line: str) -> None:
         """Process a message from the gateway."""
+        if line == REBOOT:
+            self.start()
+            return
         node_id, child_id, command, ack, message_type, payload = line.strip().split(";")
         assert (node_id, child_id, command, ack) == ("1", "255", "4", "0")
         data = bytes.fromhex(payload)
@@ -102,8 +110,14 @@ class BootloaderNode(FakeNode):
 
     bootloader = b"\x01\x03"
 
+    def receive(self, line: str) -> None:
+        """Process a message. The bootloader ignores a restart during a transfer."""
+        if line != REBOOT or not self.block:
+            super().receive(line)
+
     def start(self) -> None:
         """Start the node. The bootloader calculates the crc of the flash."""
+        self.block = 0
         self.config = (*self.config[:3], calculate_crc(self.flash))
         self.send_config_request()
 
