@@ -59,35 +59,57 @@ async def test_listen(
 
 
 @pytest.mark.parametrize(
-    ("message_schema", "child_type", "value_type", "values"),
+    ("message_schema", "child_type", "value_type"),
     [
-        ("1.4", Presentation.S_IR, SetReq.V_IR_SEND, {SetReq.V_IR_SEND: "1"}),
-        ("1.4", Presentation.S_TEMP, SetReq.V_CURRENT, {}),
-        ("1.5", Presentation.S_TEMP, SetReq.V_UNIT_PREFIX, {SetReq.V_UNIT_PREFIX: "1"}),
-        ("1.5", Presentation.S_IR, SetReq.V_UNIT_PREFIX, {}),
-        ("2.0", Presentation.S_IR, SetReq.V_IR_RECORD, {SetReq.V_IR_RECORD: "1"}),
-        ("2.0", Presentation.S_TEMP, SetReq.V_IR_RECORD, {}),
+        ("1.4", Presentation.S_IR, SetReq.V_IR_SEND),
+        ("1.4", Presentation.S_TEMP, SetReq.V_CURRENT),
+        ("1.4", Presentation.S_COVER, SetReq.V_STATUS),
+        ("1.5", Presentation.S_RGB_LIGHT, SetReq.V_STATUS),
+        ("1.5", Presentation.S_RGBW_LIGHT, SetReq.V_STATUS),
+        ("2.0", Presentation.S_TEMP, SetReq.V_IR_RECORD),
     ],
     indirect=["message_schema"],
 )
-async def test_listen_child_value_types(
+async def test_listen_any_value_type_of_version(
     gateway: Gateway,
     node: Node,
     transport: MockTransport,
     child_type: int,
     value_type: int,
-    values: dict[int, str],
 ) -> None:
-    """Test that a child only stores the value types of its type and version."""
+    """Test that a child stores each value type of the protocol version."""
     node.add_child(1, child_type)
-    transport.messages.extend([f"0;1;1;0;{int(value_type)};1\n", "0;255;3;0;9;end\n"])
+    transport.messages.append(f"0;1;1;0;{int(value_type)};1\n")
 
-    async with gateway:
-        async for message in gateway.listen():
-            if message.payload == "end":
-                break
+    message = await anext(gateway.listen())
 
-    assert node.children[1].values == values
+    assert message.message_type == value_type
+    assert node.children[1].values == {value_type: "1"}
+
+
+@pytest.mark.parametrize(
+    ("message_schema", "child_type", "value_type"),
+    [
+        ("1.4", Presentation.S_TEMP, SetReq.V_UNIT_PREFIX),
+        ("1.5", Presentation.S_IR, SetReq.V_IR_RECORD),
+    ],
+    indirect=["message_schema"],
+)
+async def test_listen_value_type_not_in_version(
+    gateway: Gateway,
+    node: Node,
+    transport: MockTransport,
+    child_type: int,
+    value_type: int,
+) -> None:
+    """Test that a value type that is not in the protocol version is not stored."""
+    node.add_child(1, child_type)
+    transport.messages.append(f"0;1;1;0;{int(value_type)};1\n")
+
+    with LogsMessageError(InvalidMessageError, match="message type"):
+        await anext(gateway.listen())
+
+    assert node.children[1].values == {}
 
 
 @pytest.mark.usefixtures("node", "child")

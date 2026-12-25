@@ -75,18 +75,9 @@ class IncomingMessageHandler(IncomingMessageHandlerBase):
         if message.child_id not in self._gateway.nodes[message.node_id].children:
             raise MissingChildError(message.node_id, message.child_id)
 
+        # The firmware can send each value type of the protocol version on each
+        # child type, so the value type is not checked against the child type.
         child = self._gateway.nodes[message.node_id].children[message.child_id]
-
-        valid_message_types = self._gateway.protocol.child_value_types.get(
-            child.child_type
-        )
-        if valid_message_types and message.message_type not in valid_message_types:
-            raise InvalidMessageError(
-                f"Invalid message type {message.message_type} "
-                f"for child type {child.child_type}, "
-                f"expected one of {set(valid_message_types)}"
-            )
-
         child.set_value(message.message_type, message.payload)
 
         # Check if reboot is true
