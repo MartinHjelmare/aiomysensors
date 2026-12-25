@@ -757,7 +757,6 @@ async def test_enter_again(
 
     assert await read_saved_ids(path) == {"1"}
     node = gateway.nodes[1]
-    node.reboot = True
     transport.messages.append("2;255;0;0;17;2.0\n")
 
     async with gateway:
@@ -767,7 +766,6 @@ async def test_enter_again(
 
     assert set(gateway.nodes) == {1, 2}
     assert gateway.nodes[1] is node
-    assert node.reboot
 
 
 @pytest.mark.parametrize("message_schema", ["2.0"], indirect=True)

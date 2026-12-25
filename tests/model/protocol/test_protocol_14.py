@@ -167,27 +167,19 @@ async def test_node_presentation_again_protocol_version(
 
 
 @pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
-async def test_node_presentation_again_sleeping_reboot(
+async def test_node_presentation_again_sleeping(
     gateway: Gateway, transport: MockTransport
 ) -> None:
-    """Test that a node that presents again is awake and needs no reboot."""
+    """Test that a node that presents again is awake."""
     protocol_version = gateway.protocol.version
     await present_node(gateway, transport, node_start(protocol_version))
     node = gateway.nodes[1]
     node.sleeping = True
-    node.reboot = True
 
     await present_node(gateway, transport, [f"1;255;0;0;17;{protocol_version}"])
 
     assert node is gateway.nodes[1]
     assert node.sleeping is False
-    assert node.reboot is False
-
-    transport.writes.clear()
-    await present_node(gateway, transport, ["1;1;1;0;2;1"])
-
-    # No reboot request is sent.
-    assert transport.writes == []
 
 
 @pytest.mark.parametrize("message_schema", list(PROTOCOL_VERSIONS), indirect=True)
@@ -320,7 +312,7 @@ async def test_missing_child_ids(gateway: Gateway) -> None:
 @pytest.mark.usefixtures("command", "node_before")
 @pytest.mark.parametrize("message_schema", ["1.4", "1.5"], indirect=True)
 @pytest.mark.parametrize(
-    ("command", "context", "node_before", "values_after", "writes", "node_attributes"),
+    ("command", "context", "node_before", "values_after", "writes"),
     [
         (
             Message(0, 0, 1, 0, 0, "25.0"),  # command
@@ -328,23 +320,13 @@ async def test_missing_child_ids(gateway: Gateway) -> None:
             NODE_CHILD_SERIALIZED,  # node_before
             {0: "25.0"},  # values_after
             [],  # writes
-            {"reboot": False},  # node_attributes
         ),  # Set message
-        (
-            Message(0, 0, 1, 0, 0, "25.0"),  # command
-            DefaultContext(),  # context
-            NODE_CHILD_SERIALIZED,  # node_before
-            {0: "25.0"},  # values_after
-            ["0;255;3;0;13;\n"],  # writes
-            {"reboot": True},  # node_attributes
-        ),  # Set message, with node reboot true
         (
             Message(0, 0, 1, 0, 0, "25.0"),  # command
             LogsMessageError(MissingNodeError),  # context
             None,  # node_before
             None,  # values_after
             [],  # writes
-            {"reboot": False},  # node_attributes
         ),  # Missing node
         (
             Message(0, 0, 1, 0, 0, "25.0"),  # command
@@ -352,7 +334,6 @@ async def test_missing_child_ids(gateway: Gateway) -> None:
             NODE_SERIALIZED,  # node_before
             None,  # values_after
             [],  # writes
-            {"reboot": False},  # node_attributes
         ),  # Missing child
         (
             Message(0, 0, 1, 0, 1, "50.0"),  # command
@@ -360,7 +341,6 @@ async def test_missing_child_ids(gateway: Gateway) -> None:
             NODE_CHILD_SERIALIZED,  # node_before
             {0: "20.0", 1: "50.0"},  # values_after
             [],  # writes
-            {"reboot": False},  # node_attributes
         ),  # Value type that the table does not name for the child type
     ],
     indirect=["command", "node_before"],
@@ -369,15 +349,10 @@ async def test_set(
     context: AbstractContextManager,
     values_after: dict[str, str],
     writes: list[str],
-    node_attributes: dict[str, Any],
     gateway: Gateway,
     transport: MockTransport,
 ) -> None:
     """Test set command."""
-    for attribute, value in node_attributes.items():
-        for node in gateway.nodes.values():
-            setattr(node, attribute, value)
-
     with context:
         await anext(gateway.listen())
 

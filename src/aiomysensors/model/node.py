@@ -44,11 +44,6 @@ class Node(DataClassDictMixin):
         ),
     )
     sleeping: bool = False
-    reboot: bool = field(
-        default=False,
-        init=False,
-        metadata=field_options(serialize="omit"),
-    )
 
     class Config(BaseConfig):
         """Config for mashumaro."""
