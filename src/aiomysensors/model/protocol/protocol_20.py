@@ -51,6 +51,8 @@ class IncomingMessageHandler(IncomingMessageHandler14):
         """Process the sleep buffer and send it to the woken node."""
         sleep_messages = self._message_buffer.sleep_messages
         node_keys = [key for key in sleep_messages if key[0] == message.node_id]
+        # The node restarts at once and does not read the messages after a restart.
+        node_keys.sort(key=lambda key: key[2:] == (Command.internal, Internal.I_REBOOT))
         for key in node_keys:
             # During a write, a new message can replace the message in the buffer,
             # and the node or child can be removed with its messages.
