@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.28.0 (2026-12-25)
+
+### Features
+
+- Add gateway methods to remove a node and a child
+  ([#617](https://github.com/MartinHjelmare/aiomysensors/pull/617),
+  [`e20fc0a`](https://github.com/MartinHjelmare/aiomysensors/commit/e20fc0a4fc5739e5492e2e16f782062b884bc6d5))
+
+
 ## v0.27.1 (2026-12-25)
 
 ### Bug Fixes
