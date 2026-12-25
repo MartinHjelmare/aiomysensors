@@ -128,7 +128,7 @@ await gateway.send(
 )
 ```
 
-The enums in `aiomysensors.model.const` hold the types of all protocol versions. `send` raises `InvalidMessageError` for a type that the protocol version of the gateway does not have, and for a payload with a line break.
+The enums in `aiomysensors.model.const` hold the types of all protocol versions. `send` raises `InvalidMessageError` for a type that the protocol version of the gateway does not have, for a payload with a line break, and for a stream payload that is not a hex string of at most 25 bytes.
 
 The value in `gateway.nodes` does not change until the node reports the new value. Set `ack=1` in the message to request that the node sends the message back, which also updates the value.
 

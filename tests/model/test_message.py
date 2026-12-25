@@ -25,6 +25,7 @@ from aiomysensors.model.protocol import PROTOCOL_VERSIONS
         Message(1, 255, 3, 0, 0, "57"),
         Message(1, 5, 3, 0, 3),  # An id request can have any child id.
         Message(0, 0, 0, 1, 0, " ;/ "),
+        Message(1, 255, 4, 0, 0, "0"),  # The echo of an empty stream payload.
     ],
 )
 def test_validate(message_schema: MessageSchema, message: Message) -> None:
@@ -54,6 +55,39 @@ def test_validate_bad_message(message_schema: MessageSchema, message: Message) -
     """Test validation of a bad message."""
     with pytest.raises(InvalidMessageError):
         message_schema.validate(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        Message(1, 1, 1, 0, 0, "a" * 51),
+        Message(1, 255, 4, 0, 0, ""),
+        Message(1, 255, 4, 0, 0, "0a"),
+        Message(1, 255, 4, 0, 0, "0A" * 25),
+    ],
+)
+def test_validate_to_send(message_schema: MessageSchema, message: Message) -> None:
+    """Test validation of a valid message to send."""
+    message_schema.validate_to_send(message)
+
+
+@pytest.mark.parametrize(
+    ("message", "error"),
+    [
+        (Message(message_type=999), "message type"),
+        (Message(1, 255, 4, 0, 0, "0A" * 26), "at most 25 bytes, got 26"),
+        (Message(1, 255, 4, 0, 0, "0A0"), "two hex digits"),
+        (Message(1, 255, 4, 0, 0, "0G"), "two hex digits"),
+        (Message(1, 255, 4, 0, 0, "0A 0A"), "two hex digits"),
+        (Message(1, 255, 4, 0, 0, "é0"), "two hex digits"),
+    ],
+)
+def test_validate_to_send_bad_message(
+    message_schema: MessageSchema, message: Message, error: str
+) -> None:
+    """Test validation of a bad message to send."""
+    with pytest.raises(InvalidMessageError, match=error):
+        message_schema.validate_to_send(message)
 
 
 def test_validate_bad_ack(message_schema: MessageSchema) -> None:

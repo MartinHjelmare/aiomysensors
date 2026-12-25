@@ -5,6 +5,7 @@ Validation should be done on a protocol level, i.e. not with gateway state.
 
 from __future__ import annotations
 
+import binascii
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Self
@@ -13,6 +14,7 @@ from aiomysensors.exceptions import InvalidMessageError
 
 from .const import (
     BROADCAST_ID,
+    MAX_PAYLOAD_SIZE,
     NODE_ID_REQUEST_TYPES,
     STRICT_SYSTEM_COMMAND_TYPES,
     SYSTEM_CHILD_ID,
@@ -80,6 +82,15 @@ class MessageSchema:
         self.validate_child_id(message.child_id, message.command, message.message_type)
         self.validate_ack(message.ack)
         self.validate_payload(message.payload)
+
+    def validate_to_send(self, message: Message) -> None:
+        """Validate a message that is sent to the gateway.
+
+        Raise InvalidMessageError if the message is not valid.
+        """
+        self.validate(message)
+        if message.command == Command.stream:
+            self.validate_stream_payload(message.payload)
 
     def validate_node_id(self, node_id: int) -> None:
         """Validate the node id field."""
@@ -150,4 +161,24 @@ class MessageSchema:
         if "\n" in payload or "\r" in payload:
             raise InvalidMessageError(
                 f"The payload must not have a line break, got {payload!r}."
+            )
+
+    def validate_stream_payload(self, payload: str) -> None:
+        """Validate a stream payload, which is bytes as a hex string.
+
+        The gateway does not check it. It writes outside its buffer if the payload is
+        too long, and it can do so if a digit is missing.
+        """
+        try:
+            size = len(binascii.unhexlify(payload))
+        except ValueError as err:
+            raise InvalidMessageError(
+                f"A stream payload must have two hex digits for each byte, "
+                f"got {payload!r}."
+            ) from err
+
+        if size > MAX_PAYLOAD_SIZE:
+            raise InvalidMessageError(
+                f"A stream payload must have at most {MAX_PAYLOAD_SIZE} bytes, "
+                f"got {size}."
             )
