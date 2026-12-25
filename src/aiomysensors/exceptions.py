@@ -40,6 +40,10 @@ class InvalidMessageError(AIOMySensorsError):
     """Represent an invalid message exception."""
 
 
+class FirmwareError(AIOMySensorsError):
+    """Represent an error in a firmware image."""
+
+
 class PersistenceError(AIOMySensorsError):
     """Represent a persistence error."""
 
